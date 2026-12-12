@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scratch Blender &middot; OBJ converter</title>
+<style>
+  :root { --bg:#1d1f23; --panel:#272a30; --panel2:#2e323a; --line:#3b404a; --txt:#e6e8ec; --dim:#9aa3b2; --acc:#4772b3; --acc2:#e87d0d; --ok:#5aa03a; --bad:#d9534f; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  header { padding:28px 20px 8px; max-width:1100px; margin:0 auto; }
+  h1 { margin:0 0 4px; font-size:26px; letter-spacing:.3px; }
+  h1 span { color:var(--acc2); }
+  p.sub { margin:0; color:var(--dim); }
+  main { max-width:1100px; margin:0 auto; padding:12px 20px 60px; display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+  @media (max-width:860px){ main { grid-template-columns:1fr; } }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:18px; }
+  h2 { margin:0 0 4px; font-size:18px; }
+  h2 small { color:var(--dim); font-weight:400; font-size:13px; }
+  .drop { border:2px dashed var(--line); border-radius:8px; padding:18px; text-align:center; color:var(--dim); cursor:pointer; margin:10px 0; transition:.15s; }
+  .drop.over { border-color:var(--acc); color:var(--txt); background:#252c3a; }
+  .drop b { color:var(--txt); }
+  .opts { display:grid; grid-template-columns:1fr 1fr; gap:8px 14px; margin:8px 0 12px; }
+  .opts label { display:flex; flex-direction:column; font-size:13px; color:var(--dim); gap:2px; }
+  .opts label.chk { flex-direction:row; align-items:center; gap:8px; color:var(--txt); }
+  input[type=range] { width:100%; }
+  input[type=number] { background:var(--panel2); border:1px solid var(--line); color:var(--txt); border-radius:6px; padding:5px 8px; width:100%; }
+  textarea { width:100%; min-height:130px; background:#15171a; color:#cfe3ff; border:1px solid var(--line); border-radius:8px; padding:10px; font:13px/1.4 ui-monospace,Menlo,Consolas,monospace; resize:vertical; word-break:break-all; }
+  button { background:var(--acc); color:#fff; border:0; border-radius:7px; padding:9px 16px; font:inherit; font-weight:600; cursor:pointer; }
+  button:hover { filter:brightness(1.12); } button:disabled { opacity:.4; cursor:default; }
+  button.alt { background:var(--panel2); border:1px solid var(--line); }
+  button.go { background:var(--acc2); }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin:10px 0; }
+  .stat { color:var(--dim); font-size:13px; }
+  .stat b { color:var(--txt); }
+  .msg { padding:8px 12px; border-radius:7px; font-size:13px; margin:8px 0; display:none; }
+  .msg.ok { display:block; background:#22331c; border:1px solid #3a5b2c; } .msg.err { display:block; background:#3a1f1e; border:1px solid #7a3532; }
+  canvas { width:100%; height:200px; background:#15171a; border:1px solid var(--line); border-radius:8px; display:block; cursor:grab; margin-top:10px; }
+  details { margin-top:14px; color:var(--dim); font-size:13px; } summary { cursor:pointer; color:var(--txt); }
+  ol { padding-left:20px; margin:6px 0; } code { background:var(--panel2); padding:1px 5px; border-radius:4px; }
+  footer { max-width:1100px; margin:0 auto; padding:0 20px 40px; color:var(--dim); font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Scratch <span>Blender</span> &middot; OBJ converter</h1>
+  <p class="sub">Turn an <code>.obj</code> into a short text string you can paste into the Scratch project &mdash; and turn strings exported from the project back into <code>.obj</code>. Everything runs in your browser; no files are uploaded anywhere.</p>
+</header>
+<main>
+  <section id="enc">
+    <h2>OBJ &rarr; string <small>(for the project's IMPORT button)</small></h2>
+    <div class="drop" id="drop"><b>Drop an .obj file here</b> (and optionally its .mtl), or click to choose<input id="file" type="file" accept=".obj,.mtl" multiple hidden></div>
+    <div class="stat" id="fname">No file loaded.</div>
+    <div class="opts">
+      <label>Triangle budget: <b id="bv">500</b><input id="budget" type="range" min="40" max="1500" step="10" value="500"></label>
+      <label>Fit to size (units, 0 = keep): <input id="fit" type="number" min="0" step="0.5" value="3"></label>
+      <label>Crease angle (smooth shading): <b id="cv">50&deg;</b><input id="crease" type="range" min="5" max="120" step="5" value="50"></label>
+      <label class="chk"><input id="yup" type="checkbox" checked> Y-up file (convert to Z-up)</label>
+      <label class="chk"><input id="floor" type="checkbox" checked> Place on the floor</label>
+      <label class="chk"><input id="split" type="checkbox" checked> Keep objects/groups separate</label>
+    </div>
+    <div class="row"><button class="go" id="convert" disabled>Convert to string</button><span class="stat" id="estat"></span></div>
+    <div class="msg" id="emsg"></div>
+    <textarea id="out" readonly placeholder="The string appears here. Copy it, then press IMPORT in the Scratch project and paste it into the prompt."></textarea>
+    <div class="row"><button id="copy" class="alt" disabled>Copy string</button><span class="stat" id="ostat"></span></div>
+    <canvas id="cv1" width="520" height="400"></canvas>
+  </section>
+
+  <section id="dec">
+    <h2>String &rarr; OBJ <small>(from the project's EXPORT button)</small></h2>
+    <textarea id="inp" placeholder="Paste the exported string here (it starts with SBL)..."></textarea>
+    <div class="opts">
+      <label class="chk"><input id="oyup" type="checkbox" checked> Write Y-up OBJ (Blender &amp; most tools)</label>
+    </div>
+    <div class="row"><button class="go" id="decode">Convert to OBJ</button><span class="stat" id="dstat"></span></div>
+    <div class="msg" id="dmsg"></div>
+    <div class="row"><button class="alt" id="dlobj" disabled>Download scene.obj</button><button class="alt" id="dlmtl" disabled>Download scene.mtl</button></div>
+    <canvas id="cv2" width="520" height="400"></canvas>
+    <details open><summary>How it works with the Scratch project</summary>
+      <ol>
+        <li><b>Import:</b> drop an OBJ on the left, press <i>Convert</i>, copy the string. In the project press <code>IMPORT</code> (bottom bar) and paste into the prompt, then Enter. The model appears as a mesh object you can move, scale, rotate and render.</li>
+        <li><b>Export:</b> press <code>EXPORT</code> in the project. The string appears in a list box &mdash; click the text, <code>Ctrl+A</code>, <code>Ctrl+C</code>. Paste it on the right and download the OBJ + MTL.</li>
+      </ol>
+      Strings use one CJK character per value (12 bits) plus a checksum, so damaged or truncated pastes are detected.
+    </details>
+  </section>
+</main>
+<footer>Format: <code>SBL1</code> &middot; box objects export as 12-triangle cubes &middot; materials export as <code>Kd / Pr / Pm / Ke</code> in the MTL. Meshes are reduced by vertex clustering to fit the triangle budget.</footer>
+
+<script>
+/* Scratch Blender codec (SBL1).
+ * Scene <-> compact string. Every value is one 12-bit symbol rendered as a CJK character
+ * (U+4E00 + value), so a mesh costs roughly 1 character per number.
+ */
+(function (root) {
+  'use strict';
+  const BASE = 0x4E00, NSYM = 4096, PREFIX = 'SBL';
+  const MAXV = 4000;          // max vertices per mesh object
+  const POS_OFF = 512, POS_SCALE = 16384;
+
+  // ------------------------------------------------------------------ string writer / reader
+  class Writer {
+    constructor() { this.a = []; this.chk = 0; }
+    put(v) {
+      v = Math.round(v);
+      if (v < 0) v = 0; if (v > NSYM - 1) v = NSYM - 1;
+      this.a.push(v); this.chk = (this.chk * 31 + v) % 4093;
+    }
+    put24(x) {
+      let v = Math.floor((x + POS_OFF) * POS_SCALE + 0.5);
+      if (v < 0) v = 0; if (v > 16777215) v = 16777215;
+      this.put(Math.floor(v / 4096)); this.put(v % 4096);
+    }
+    toString() {
+      let s = PREFIX;
+      const parts = [];
+      for (let i = 0; i < this.a.length; i += 4096) parts.push(String.fromCharCode.apply(null, this.a.slice(i, i + 4096).map(v => BASE + v)));
+      return s + parts.join('') + String.fromCharCode(BASE + this.chk);
+    }
+  }
+  class Reader {
+    constructor(str) {
+      str = String(str).replace(/\s+/g, '');
+      if (str.slice(0, 3) !== PREFIX) throw new Error('Not a Scratch Blender string (missing "SBL" prefix).');
+      this.s = str.slice(3); this.i = 0; this.chk = 0;
+      const n = this.s.length;
+      if (n < 2) throw new Error('String is too short.');
+    }
+    get() {
+      if (this.i >= this.s.length) throw new Error('String ended unexpectedly (was it truncated when pasting?).');
+      const c = this.s.charCodeAt(this.i++) - BASE;
+      if (c < 0 || c >= NSYM) throw new Error('Unexpected character at position ' + (this.i + 3) + '.');
+      return c;
+    }
+    sym() { const v = this.get(); this.chk = (this.chk * 31 + v) % 4093; return v; }
+    sym24() { const hi = this.sym(), lo = this.sym(); return (hi * 4096 + lo) / POS_SCALE - POS_OFF; }
+    finish() {
+      const want = this.chk, got = this.get();
+      if (want !== got) throw new Error('Checksum mismatch - the string is damaged or incomplete.');
+    }
+  }
+
+  // ------------------------------------------------------------------ scene encode / decode
+  // object: {pos:[3], half:[3], yaw, color:[3], rough, metal, emit, tex, mesh:null | {verts:[[x,y,z]], tris:[[a,b,c]]}}
+  function encodeScene(objs) {
+    const w = new Writer();
+    w.put(objs.length);
+    for (const o of objs) {
+      for (let i = 0; i < 3; i++) w.put24(o.pos[i]);
+      for (let i = 0; i < 3; i++) w.put24(o.half[i]);
+      const yaw = ((o.yaw % 360) + 360) % 360;
+      w.put(yaw * 4095 / 360);
+      for (let i = 0; i < 3; i++) w.put(Math.max(0, Math.min(1, o.color[i])) * 4095);
+      w.put(Math.max(0, Math.min(1, o.rough)) * 4095);
+      w.put(Math.max(0, Math.min(1, o.metal)) * 4095);
+      w.put(Math.max(0, Math.min(102, o.emit)) * 40);
+      w.put(o.tex | 0);
+      if (o.mesh) { w.put(o.mesh.verts.length); w.put(o.mesh.tris.length); } else { w.put(0); w.put(0); }
+    }
+    for (const o of objs) {
+      if (!o.mesh) continue;
+      for (const v of o.mesh.verts) for (let i = 0; i < 3; i++) w.put((Math.max(-1, Math.min(1, v[i])) + 1) * 2047.5);
+      for (const t of o.mesh.tris) { w.put(t[0]); w.put(t[1]); w.put(t[2]); }
+    }
+    return w.toString();
+  }
+  function decodeScene(str) {
+    const r = new Reader(str);
+    const n = r.sym(); const objs = [];
+    for (let k = 0; k < n; k++) {
+      const o = { pos: [r.sym24(), r.sym24(), r.sym24()], half: [r.sym24(), r.sym24(), r.sym24()] };
+      o.yaw = r.sym() * 360 / 4095;
+      o.color = [r.sym() / 4095, r.sym() / 4095, r.sym() / 4095];
+      o.rough = r.sym() / 4095; o.metal = r.sym() / 4095; o.emit = r.sym() / 40; o.tex = r.sym();
+      o._nv = r.sym(); o._nt = r.sym(); o.mesh = null;
+      objs.push(o);
+    }
+    for (const o of objs) {
+      if (!o._nv) { delete o._nv; delete o._nt; continue; }
+      const verts = [], tris = [];
+      for (let i = 0; i < o._nv; i++) verts.push([r.sym() / 2047.5 - 1, r.sym() / 2047.5 - 1, r.sym() / 2047.5 - 1]);
+      for (let i = 0; i < o._nt; i++) {
+        const a = r.sym(), b = r.sym(), c = r.sym();
+        if (a >= o._nv || b >= o._nv || c >= o._nv) throw new Error('Triangle index out of range.');
+        tris.push([a, b, c]);
+      }
+      o.mesh = { verts, tris }; delete o._nv; delete o._nt;
+    }
+    r.finish();
+    return objs;
+  }
+
+  // ------------------------------------------------------------------ OBJ / MTL parsing
+  function parseMTL(text) {
+    const mats = {}; let cur = null;
+    for (const raw of text.split(/\r?\n/)) {
+      const l = raw.trim(); if (!l || l[0] === '#') continue;
+      const p = l.split(/\s+/), k = p[0];
+      if (k === 'newmtl') { cur = mats[p.slice(1).join(' ')] = { kd: [0.8, 0.8, 0.8], ke: [0, 0, 0], pr: null, pm: 0, ns: null }; }
+      else if (!cur) continue;
+      else if (k === 'Kd') cur.kd = [+p[1], +p[2], +p[3]];
+      else if (k === 'Ke') cur.ke = [+p[1], +p[2], +p[3]];
+      else if (k === 'Pr') cur.pr = +p[1];
+      else if (k === 'Pm') cur.pm = +p[1];
+      else if (k === 'Ns') cur.ns = +p[1];
+    }
+    return mats;
+  }
+  function parseOBJ(text) {
+    const V = []; const groups = []; let g = null, curName = 'object', curMat = '';
+    const getGroup = () => { if (!g || g.name !== curName) { g = groups.find(x => x.name === curName); if (!g) { g = { name: curName, faces: [], mat: '' }; groups.push(g); } } return g; };
+    const lines = text.split(/\r?\n/);
+    for (let li = 0; li < lines.length; li++) {
+      const l = lines[li]; if (l.length < 2) continue;
+      const c = l.charCodeAt(0);
+      if (c === 118 && l.charCodeAt(1) === 32) {                // "v "
+        const p = l.trim().split(/\s+/); V.push([+p[1], +p[2], +p[3]]);
+      } else if (c === 102 && (l.charCodeAt(1) === 32)) {       // "f "
+        const p = l.trim().split(/\s+/).slice(1); const idx = [];
+        for (const t of p) { let i = parseInt(t.split('/')[0], 10); if (i < 0) i = V.length + i; else i = i - 1; if (i >= 0 && i < V.length) idx.push(i); }
+        const gg = getGroup(); if (!gg.mat) gg.mat = curMat;
+        for (let k = 1; k + 1 < idx.length; k++) gg.faces.push([idx[0], idx[k], idx[k + 1]]);
+      } else if (c === 111 || c === 103) {                        // o / g
+        const nm = l.trim().split(/\s+/).slice(1).join(' '); if (nm) curName = nm;
+      } else if (l.startsWith('usemtl')) { curMat = l.trim().split(/\s+/).slice(1).join(' '); }
+    }
+    return { V, groups: groups.filter(x => x.faces.length) };
+  }
+
+  // ------------------------------------------------------------------ mesh processing
+  function signedVolume(V, F) {
+    let s = 0;
+    for (const f of F) { const a = V[f[0]], b = V[f[1]], c = V[f[2]];
+      s += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6; }
+    return s;
+  }
+  function compact(V, F) {        // drop unused verts
+    const map = new Int32Array(V.length).fill(-1), nv = [], nf = [];
+    for (const f of F) { const t = [0, 0, 0]; for (let k = 0; k < 3; k++) { if (map[f[k]] < 0) { map[f[k]] = nv.length; nv.push(V[f[k]]); } t[k] = map[f[k]]; } nf.push(t); }
+    return { V: nv, F: nf };
+  }
+  function clusterOnce(V, F, res, lo, size) {
+    const key = new Map(); const sum = []; const cnt = []; const rep = new Int32Array(V.length);
+    for (let i = 0; i < V.length; i++) {
+      const v = V[i];
+      const kx = Math.min(res - 1, Math.floor((v[0] - lo[0]) / size[0] * res)), ky = Math.min(res - 1, Math.floor((v[1] - lo[1]) / size[1] * res)), kz = Math.min(res - 1, Math.floor((v[2] - lo[2]) / size[2] * res));
+      const k = (kx * res + ky) * res + kz; let id = key.get(k);
+      if (id === undefined) { id = sum.length; key.set(k, id); sum.push([0, 0, 0]); cnt.push(0); }
+      sum[id][0] += v[0]; sum[id][1] += v[1]; sum[id][2] += v[2]; cnt[id]++; rep[i] = id;
+    }
+    const nv = sum.map((s, i) => [s[0] / cnt[i], s[1] / cnt[i], s[2] / cnt[i]]);
+    const seen = new Set(), nf = [];
+    for (const f of F) {
+      const a = rep[f[0]], b = rep[f[1]], c = rep[f[2]];
+      if (a === b || b === c || a === c) continue;
+      const s = [a, b, c].sort((x, y) => x - y).join(','); if (seen.has(s)) continue; seen.add(s);
+      nf.push([a, b, c]);
+    }
+    return { V: nv, F: nf };
+  }
+  function decimate(V, F, target) {
+    if (F.length <= target) return { V, F };
+    const lo = [1e30, 1e30, 1e30], hi = [-1e30, -1e30, -1e30];
+    for (const v of V) for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], v[i]); hi[i] = Math.max(hi[i], v[i]); }
+    const size = [Math.max(hi[0] - lo[0], 1e-9), Math.max(hi[1] - lo[1], 1e-9), Math.max(hi[2] - lo[2], 1e-9)];
+    let a = 2, b = 160, best = null;
+    while (a <= b) {
+      const m = (a + b) >> 1; const r = clusterOnce(V, F, m, lo, size);
+      if (r.F.length <= target) { best = r; a = m + 1; } else b = m - 1;
+    }
+    if (!best) best = clusterOnce(V, F, 2, lo, size);
+    return compact(best.V, best.F);
+  }
+  function faceNormal(V, f) {
+    const a = V[f[0]], b = V[f[1]], c = V[f[2]];
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    return [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+  }
+  function splitCreases(V, F, creaseDeg) {
+    const cosT = Math.cos(creaseDeg * Math.PI / 180);
+    const inc = V.map(() => []);
+    F.forEach((f, fi) => { for (let k = 0; k < 3; k++) inc[f[k]].push([fi, k]); });
+    const fn = F.map(f => { const n = faceNormal(V, f); const l = Math.hypot(n[0], n[1], n[2]) || 1; return [n[0] / l, n[1] / l, n[2] / l]; });
+    const nv = [], nf = F.map(f => [0, 0, 0]);
+    for (let vi = 0; vi < V.length; vi++) {
+      const clusters = [];
+      for (const [fi, k] of inc[vi]) {
+        let cl = null;
+        for (const c of clusters) { if (c.n[0] * fn[fi][0] + c.n[1] * fn[fi][1] + c.n[2] * fn[fi][2] > cosT) { cl = c; break; } }
+        if (!cl) { cl = { n: fn[fi].slice(), id: nv.length }; nv.push(V[vi]); clusters.push(cl); }
+        nf[fi][k] = cl.id;
+      }
+    }
+    return { V: nv, F: nf };
+  }
+
+  // opts: {budget, fit, yup, floor, split, crease}
+  function objToScene(text, mtlText, opts) {
+    opts = Object.assign({ budget: 500, fit: 3, yup: true, floor: true, split: true, crease: 50 }, opts || {});
+    const parsed = parseOBJ(text);
+    if (!parsed.groups.length) throw new Error('No faces found in the OBJ file.');
+    const mats = mtlText ? parseMTL(mtlText) : {};
+    let V = parsed.V.map(v => opts.yup ? [v[0], -v[2], v[1]] : v.slice());
+    // global fit
+    const lo = [1e30, 1e30, 1e30], hi = [-1e30, -1e30, -1e30];
+    for (const g of parsed.groups) for (const f of g.faces) for (const i of f) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], V[i][k]); hi[k] = Math.max(hi[k], V[i][k]); }
+    const dim = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], 1e-9);
+    const s = opts.fit > 0 ? opts.fit / dim : 1;
+    const cx = (lo[0] + hi[0]) / 2, cy = (lo[1] + hi[1]) / 2, zlo = opts.floor ? lo[2] : (lo[2] + hi[2]) / 2;
+    V = V.map(v => [(v[0] - cx) * s, (v[1] - cy) * s, (v[2] - zlo) * s]);
+    let groups = parsed.groups;
+    if (!opts.split) groups = [{ name: 'merged', faces: [].concat(...groups.map(g => g.faces)), mat: groups[0].mat }];
+    groups = groups.slice().sort((a, b) => b.faces.length - a.faces.length).slice(0, 24);
+    const totalF = groups.reduce((a, g) => a + g.faces.length, 0);
+    const objs = []; const report = { inTris: totalF, outTris: 0, groups: [] };
+    for (const g of groups) {
+      let c = compact(V, g.faces);
+      let Vg = c.V, Fg = c.F;
+      if (signedVolume(Vg, Fg) < 0) Fg = Fg.map(f => [f[0], f[2], f[1]]);
+      const share = Math.max(12, Math.floor(opts.budget * g.faces.length / totalF));
+      let d = decimate(Vg, Fg, share);
+      let sp = splitCreases(d.V, d.F, opts.crease);
+      let tg = share;
+      while (sp.V.length > MAXV && tg > 12) { tg = Math.floor(tg * 0.8); d = decimate(Vg, Fg, tg); sp = splitCreases(d.V, d.F, opts.crease); }
+      if (!sp.F.length) continue;
+      const l2 = [1e30, 1e30, 1e30], h2 = [-1e30, -1e30, -1e30];
+      for (const v of sp.V) for (let k = 0; k < 3; k++) { l2[k] = Math.min(l2[k], v[k]); h2[k] = Math.max(h2[k], v[k]); }
+      const pos = [0, 1, 2].map(k => (l2[k] + h2[k]) / 2), half = [0, 1, 2].map(k => Math.max((h2[k] - l2[k]) / 2, 0.001));
+      const verts = sp.V.map(v => [(v[0] - pos[0]) / half[0], (v[1] - pos[1]) / half[1], (v[2] - pos[2]) / half[2]]);
+      const m = mats[g.mat] || null;
+      let rough = 0.5, metal = 0, emit = 0, color = [0.8, 0.8, 0.8];
+      if (m) {
+        color = m.kd.map(x => Math.max(0, Math.min(1, x)));
+        if (m.pr !== null) rough = m.pr; else if (m.ns !== null) rough = 1 - Math.sqrt(Math.max(0, Math.min(1000, m.ns)) / 1000);
+        metal = m.pm || 0;
+        const lum = (m.ke[0] + m.ke[1] + m.ke[2]) / 3; if (lum > 0.01) { emit = lum * 4; color = m.ke.map(x => Math.max(0, Math.min(1, x / Math.max(...m.ke)))); }
+      }
+      objs.push({ name: g.name, pos, half, yaw: 0, color, rough, metal, emit, tex: 0, mesh: { verts, tris: sp.F } });
+      report.outTris += sp.F.length; report.groups.push({ name: g.name, tris: sp.F.length, verts: sp.V.length });
+    }
+    if (objs.length > 24) objs.length = 24;
+    return { objs, report };
+  }
+
+  // ------------------------------------------------------------------ scene -> OBJ/MTL
+  const BOX_V = [[-1,-1,-1],[1,-1,-1],[-1,1,-1],[1,1,-1],[-1,-1,1],[1,-1,1],[-1,1,1],[1,1,1]];
+  // outward CCW triangles (0-based)
+  const BOX_T = [[1,3,7],[1,7,5],[0,4,6],[0,6,2],[2,6,7],[2,7,3],[0,1,5],[0,5,4],[4,5,7],[4,7,6],[0,2,3],[0,3,1]];
+  function sceneToObj(objs, opts) {
+    opts = Object.assign({ yup: true }, opts || {});
+    const out = ['# Exported from Scratch Blender', 'mtllib scene.mtl'], mtl = ['# Scratch Blender materials'];
+    let base = 0;
+    objs.forEach((o, k) => {
+      const name = 'Object_' + (k + 1);
+      const mv = o.mesh ? o.mesh.verts : BOX_V, mt = o.mesh ? o.mesh.tris : BOX_T;
+      const co = Math.cos(o.yaw * Math.PI / 180), si = Math.sin(o.yaw * Math.PI / 180);
+      out.push('o ' + name, 'usemtl mat_' + (k + 1));
+      for (const v of mv) {
+        const lx = v[0] * o.half[0], ly = v[1] * o.half[1], lz = v[2] * o.half[2];
+        let x = o.pos[0] + lx * co - ly * si, y = o.pos[1] + lx * si + ly * co, z = o.pos[2] + lz;
+        if (opts.yup) { const t = y; y = z; z = -t; }
+        out.push('v ' + x.toFixed(5) + ' ' + y.toFixed(5) + ' ' + z.toFixed(5));
+      }
+      for (const t of mt) out.push('f ' + (t[0] + 1 + base) + ' ' + (t[1] + 1 + base) + ' ' + (t[2] + 1 + base));
+      base += mv.length;
+      mtl.push('newmtl mat_' + (k + 1), 'Kd ' + o.color.map(x => x.toFixed(4)).join(' '), 'Pr ' + o.rough.toFixed(3), 'Pm ' + o.metal.toFixed(3),
+        'Ke ' + o.color.map(x => (x * o.emit).toFixed(4)).join(' '), 'illum 2', '');
+    });
+    return { obj: out.join('\n') + '\n', mtl: mtl.join('\n') + '\n' };
+  }
+
+  const api = { encodeScene, decodeScene, objToScene, sceneToObj, parseOBJ, parseMTL, ALPHA_BASE: BASE, NSYM, PREFIX };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.SBL = api;
+})(typeof self !== 'undefined' ? self : this);
+
+</script>
+<script>
+(function () {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const state = { objText: null, mtlText: null, objName: '', sceneEnc: null, sceneDec: null, objOut: '', mtlOut: '' };
+
+  // ---------------------------------------------------------------- preview (rotating wireframe)
+  function makePreview(canvas) {
+    const ctx = canvas.getContext('2d'); let scene = null, yaw = 0.6, pitch = 0.45, drag = null, zoom = 1;
+    function edges(o) {
+      const out = [], co = Math.cos(o.yaw * Math.PI / 180), si = Math.sin(o.yaw * Math.PI / 180);
+      const tf = v => { const lx = v[0] * o.half[0], ly = v[1] * o.half[1], lz = v[2] * o.half[2]; return [o.pos[0] + lx * co - ly * si, o.pos[1] + lx * si + ly * co, o.pos[2] + lz]; };
+      if (o.mesh) { const P = o.mesh.verts.map(tf); for (const t of o.mesh.tris) out.push([P[t[0]], P[t[1]]], [P[t[1]], P[t[2]]], [P[t[2]], P[t[0]]]); }
+      else { const B = [[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]].map(tf); [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]].forEach(e => out.push([B[e[0]], B[e[1]]])); }
+      return out;
+    }
+    function draw() {
+      const W = canvas.width, H = canvas.height; ctx.clearRect(0, 0, W, H);
+      if (!scene || !scene.length) { ctx.fillStyle = '#6b7380'; ctx.font = '14px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('preview', W / 2, H / 2); return; }
+      let all = []; scene.forEach(o => { all = all.concat(edges(o).map(e => ({ e, c: o.color }))); });
+      let lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+      all.forEach(x => x.e.forEach(p => { for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], p[k]); hi[k] = Math.max(hi[k], p[k]); } }));
+      const c = [0, 1, 2].map(k => (lo[k] + hi[k]) / 2), R = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], 1e-6) / 2;
+      const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+      const pr = p => { const x = p[0] - c[0], y = p[1] - c[1], z = p[2] - c[2]; const x1 = x * cy - y * sy, y1 = x * sy + y * cy; const y2 = y1 * cp - z * sp, z2 = y1 * sp + z * cp; const s = zoom * Math.min(W, H) * 0.42 / R; return [W / 2 + x1 * s, H / 2 - z2 * s, y2]; };
+      ctx.lineWidth = 1; 
+      for (const x of all) { const a = pr(x.e[0]), b = pr(x.e[1]); ctx.strokeStyle = 'rgba(' + x.c.map(v => Math.round(80 + 175 * Math.sqrt(v))).join(',') + ',0.75)'; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
+    }
+    canvas.addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY]; canvas.style.cursor = 'grabbing'; canvas.setPointerCapture(e.pointerId); });
+    canvas.addEventListener('pointermove', e => { if (!drag) return; yaw += (e.clientX - drag[0]) * 0.01; pitch = Math.max(-1.5, Math.min(1.5, pitch + (e.clientY - drag[1]) * 0.01)); drag = [e.clientX, e.clientY]; draw(); });
+    canvas.addEventListener('pointerup', () => { drag = null; canvas.style.cursor = 'grab'; });
+    canvas.addEventListener('wheel', e => { e.preventDefault(); zoom = Math.max(0.3, Math.min(4, zoom * (e.deltaY > 0 ? 0.92 : 1.08))); draw(); }, { passive: false });
+    draw();
+    return { set(s) { scene = s; draw(); } };
+  }
+  const pv1 = makePreview($('cv1')), pv2 = makePreview($('cv2'));
+
+  // ---------------------------------------------------------------- helpers
+  function msg(el, kind, text) { el.className = 'msg ' + kind; el.textContent = text; }
+  function clearMsg(el) { el.className = 'msg'; el.textContent = ''; }
+  function download(name, text) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = name;
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+
+  // ---------------------------------------------------------------- encode side
+  function loadFiles(files) {
+    const list = Array.from(files); const objF = list.find(f => /\.obj$/i.test(f.name)), mtlF = list.find(f => /\.mtl$/i.test(f.name));
+    if (objF) { state.mtlText = null; objF.text().then(t => { state.objText = t; state.objName = objF.name; refreshName(); }); }
+    if (mtlF) mtlF.text().then(t => { state.mtlText = t; refreshName(); });
+    if (!objF && !mtlF) msg($('emsg'), 'err', 'Please choose an .obj (and optionally an .mtl) file.');
+  }
+  function refreshName() {
+    $('fname').innerHTML = state.objText ? '<b>' + state.objName.replace(/</g, '&lt;') + '</b> loaded (' + (state.objText.length / 1024).toFixed(0) + ' KB)' + (state.mtlText ? ' + materials' : '') : 'No file loaded.';
+    $('convert').disabled = !state.objText;
+  }
+  const drop = $('drop');
+  drop.addEventListener('click', () => $('file').click());
+  $('file').addEventListener('change', e => loadFiles(e.target.files));
+  ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', e => loadFiles(e.dataTransfer.files));
+  $('budget').addEventListener('input', () => $('bv').textContent = $('budget').value);
+  $('crease').addEventListener('input', () => $('cv').innerHTML = $('crease').value + '&deg;');
+
+  function convert() {
+    clearMsg($('emsg')); $('out').value = ''; $('copy').disabled = true;
+    try {
+      const t0 = performance.now();
+      const res = SBL.objToScene(state.objText, state.mtlText, { budget: +$('budget').value, fit: +$('fit').value, yup: $('yup').checked, floor: $('floor').checked, split: $('split').checked, crease: +$('crease').value });
+      const str = SBL.encodeScene(res.objs);
+      $('out').value = str; $('copy').disabled = false; state.sceneEnc = res.objs; pv1.set(res.objs);
+      $('ostat').innerHTML = '<b>' + str.length.toLocaleString() + '</b> characters';
+      $('estat').textContent = res.report.inTris.toLocaleString() + ' \u2192 ' + res.report.outTris.toLocaleString() + ' triangles, ' + res.objs.length + ' object' + (res.objs.length === 1 ? '' : 's') + ' (' + Math.round(performance.now() - t0) + ' ms)';
+      msg($('emsg'), 'ok', 'Done. Copy the string and paste it into the project\u2019s IMPORT prompt.');
+      if (res.report.outTris > 1200) msg($('emsg'), 'ok', 'Done. Note: more than ~1200 triangles bakes slowly in Render mode.');
+    } catch (err) { msg($('emsg'), 'err', err.message || String(err)); }
+  }
+  $('convert').addEventListener('click', convert);
+  $('copy').addEventListener('click', () => {
+    const v = $('out').value; const done = () => { $('copy').textContent = 'Copied!'; setTimeout(() => $('copy').textContent = 'Copy string', 1200); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(v).then(done, () => { $('out').select(); document.execCommand('copy'); done(); });
+    else { $('out').select(); document.execCommand('copy'); done(); }
+  });
+
+  // ---------------------------------------------------------------- decode side
+  function decode() {
+    clearMsg($('dmsg')); $('dlobj').disabled = $('dlmtl').disabled = true;
+    try {
+      const objs = SBL.decodeScene($('inp').value);
+      const out = SBL.sceneToObj(objs, { yup: $('oyup').checked });
+      state.objOut = out.obj; state.mtlOut = out.mtl; state.sceneDec = objs; pv2.set(objs);
+      const tris = objs.reduce((a, o) => a + (o.mesh ? o.mesh.tris.length : 12), 0);
+      $('dstat').textContent = objs.length + ' object' + (objs.length === 1 ? '' : 's') + ', ' + tris.toLocaleString() + ' triangles';
+      $('dlobj').disabled = $('dlmtl').disabled = false;
+      msg($('dmsg'), 'ok', 'Decoded successfully. Download the OBJ and MTL (keep them in the same folder).');
+    } catch (err) { msg($('dmsg'), 'err', err.message || String(err)); }
+  }
+  $('decode').addEventListener('click', decode);
+  $('oyup').addEventListener('change', () => { if (state.sceneDec) decode(); });
+  $('dlobj').addEventListener('click', () => download('scene.obj', state.objOut));
+  $('dlmtl').addEventListener('click', () => download('scene.mtl', state.mtlOut));
+})();
+</script>
+</body>
+</html>
