@@ -13,7 +13,7 @@
   h1 span { color:var(--acc2); }
   p.sub { margin:0; color:var(--dim); }
   main { max-width:1100px; margin:0 auto; padding:12px 20px 60px; display:grid; grid-template-columns:1fr 1fr; gap:18px; }
-  @media (max-width:860px){ main { grid-template-columns:1fr; } }
+  @media (max-width:860px){ main { grid-template-columns:1fr; } .twocol { grid-template-columns:1fr !important; } }
   section { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:18px; }
   h2 { margin:0 0 4px; font-size:18px; }
   h2 small { color:var(--dim); font-weight:400; font-size:13px; }
@@ -68,7 +68,7 @@
 
   <section id="dec">
     <h2>String &rarr; OBJ <small>(from the project's EXPORT button)</small></h2>
-    <textarea id="inp" placeholder="Paste the exported string here (it starts with SBL)..."></textarea>
+    <textarea id="inp" placeholder="Paste the exported string here (it starts with SB2 or SBL)..."></textarea>
     <div class="opts">
       <label class="chk"><input id="oyup" type="checkbox" checked> Write Y-up OBJ (Blender &amp; most tools)</label>
     </div>
@@ -81,11 +81,37 @@
         <li><b>Import:</b> drop an OBJ on the left, press <i>Convert</i>, copy the string. In the project press <code>IMPORT</code> (bottom bar) and paste into the prompt, then Enter. The model appears as a mesh object you can move, scale, rotate and render.</li>
         <li><b>Export:</b> press <code>EXPORT</code> in the project. The string appears in a list box &mdash; click the text, <code>Ctrl+A</code>, <code>Ctrl+C</code>. Paste it on the right and download the OBJ + MTL.</li>
       </ol>
-      Strings use one CJK character per value (12 bits) plus a checksum, so damaged or truncated pastes are detected.
+      Strings use one CJK character per value (12 bits) plus a checksum; they also carry texture IDs, UV settings and the back-face-culling flag, so damaged or truncated pastes are detected.
     </details>
   </section>
+
+  <section id="texsec" style="grid-column:1/-1">
+    <h2>Textures <small>(image &harr; string, for the project's TEXTURE &rarr; IMPORT / EXPORT buttons)</small></h2>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px" class="twocol">
+      <div>
+        <div class="drop" id="idrop"><b>Drop an image here</b> (PNG, JPG, WebP...) or click to choose<input id="ifile" type="file" accept="image/*" hidden></div>
+        <div class="opts">
+          <label>Max size (pixels): <b id="isv">32</b><input id="isize" type="range" min="8" max="64" step="8" value="32"></label>
+          <label class="chk"><input id="ikeep" type="checkbox" checked> Keep aspect ratio</label>
+        </div>
+        <div class="row"><button class="go" id="iconv" disabled>Convert image</button><span class="stat" id="istat"></span></div>
+        <div class="msg" id="imsg"></div>
+        <textarea id="iout" readonly placeholder="The texture string appears here. In the project: select an object &rarr; TEX tab &rarr; pick IMG 1-4 &rarr; IMPORT TEXTURE, then paste."></textarea>
+        <div class="row"><button id="icopy" class="alt" disabled>Copy string</button><span class="stat" id="iostat"></span></div>
+        <canvas id="icv1" width="128" height="128" style="height:128px;width:128px;image-rendering:pixelated"></canvas>
+      </div>
+      <div>
+        <textarea id="iin" placeholder="Paste an exported texture string here (it starts with SBT)..."></textarea>
+        <div class="row"><button class="go" id="idec">Convert to image</button><span class="stat" id="idstat"></span></div>
+        <div class="msg" id="idmsg"></div>
+        <div class="row"><button class="alt" id="idpng" disabled>Download texture.png</button></div>
+        <canvas id="icv2" width="128" height="128" style="height:128px;width:128px;image-rendering:pixelated"></canvas>
+        <details open><summary>Notes</summary>Textures are stored as 4 bits per colour channel (one character per pixel, Floyd&ndash;Steinberg dithered) up to 4096 pixels, e.g. 64&times;64. Four texture slots exist in the project; the object colour multiplies the texture. UV maps (Box, Planar, Sphere, Cylinder with scale and offset) are set per object in the project.</details>
+      </div>
+    </div>
+  </section>
 </main>
-<footer>Format: <code>SBL1</code> &middot; box objects export as 12-triangle cubes &middot; materials export as <code>Kd / Pr / Pm / Ke</code> in the MTL. Meshes are reduced by vertex clustering to fit the triangle budget.</footer>
+<footer>Format: <code>SB2</code> (reads <code>SBL</code> too) &middot; textures <code>SBT</code> &middot; box objects export as 12-triangle cubes &middot; materials export as <code>Kd / Pr / Pm / Ke</code> in the MTL. Meshes are reduced by vertex clustering to fit the triangle budget.</footer>
 
 <script>
 /* Scratch Blender codec (SBL1).
@@ -94,13 +120,13 @@
  */
 (function (root) {
   'use strict';
-  const BASE = 0x4E00, NSYM = 4096, PREFIX = 'SBL';
+  const BASE = 0x4E00, NSYM = 4096, PREFIX = 'SB2';
   const MAXV = 4000;          // max vertices per mesh object
   const POS_OFF = 512, POS_SCALE = 16384;
 
   // ------------------------------------------------------------------ string writer / reader
   class Writer {
-    constructor() { this.a = []; this.chk = 0; }
+    constructor(prefix) { this.a = []; this.chk = 0; this.prefix = prefix || PREFIX; }
     put(v) {
       v = Math.round(v);
       if (v < 0) v = 0; if (v > NSYM - 1) v = NSYM - 1;
@@ -112,16 +138,18 @@
       this.put(Math.floor(v / 4096)); this.put(v % 4096);
     }
     toString() {
-      let s = PREFIX;
+      let s = this.prefix;
       const parts = [];
       for (let i = 0; i < this.a.length; i += 4096) parts.push(String.fromCharCode.apply(null, this.a.slice(i, i + 4096).map(v => BASE + v)));
       return s + parts.join('') + String.fromCharCode(BASE + this.chk);
     }
   }
   class Reader {
-    constructor(str) {
+    constructor(str, kinds) {
       str = String(str).replace(/\s+/g, '');
-      if (str.slice(0, 3) !== PREFIX) throw new Error('Not a Scratch Blender string (missing "SBL" prefix).');
+      const head = str.slice(0, 3); kinds = kinds || ['SBL', 'SB2'];
+      if (kinds.indexOf(head) < 0) throw new Error('Not a Scratch Blender string (expected a prefix of ' + kinds.join(' / ') + ').');
+      this.v = head === 'SBL' ? 1 : 2;
       this.s = str.slice(3); this.i = 0; this.chk = 0;
       const n = this.s.length;
       if (n < 2) throw new Error('String is too short.');
@@ -156,6 +184,8 @@
       w.put(Math.max(0, Math.min(102, o.emit)) * 40);
       w.put(o.tex | 0);
       if (o.mesh) { w.put(o.mesh.verts.length); w.put(o.mesh.tris.length); } else { w.put(0); w.put(0); }
+      w.put(o.cull ? 1 : 0); w.put(o.uvmode | 0); w.put((o.uvscale === undefined ? 1 : o.uvscale) * 64);
+      w.put(((o.uvx || 0) + 8) * 256); w.put(((o.uvy || 0) + 8) * 256);
     }
     for (const o of objs) {
       if (!o.mesh) continue;
@@ -173,6 +203,8 @@
       o.color = [r.sym() / 4095, r.sym() / 4095, r.sym() / 4095];
       o.rough = r.sym() / 4095; o.metal = r.sym() / 4095; o.emit = r.sym() / 40; o.tex = r.sym();
       o._nv = r.sym(); o._nt = r.sym(); o.mesh = null;
+      o.cull = 0; o.uvmode = 0; o.uvscale = 1; o.uvx = 0; o.uvy = 0;
+      if (r.v === 2) { o.cull = r.sym(); o.uvmode = r.sym(); o.uvscale = r.sym() / 64; if (o.uvscale < 0.05) o.uvscale = 1; o.uvx = r.sym() / 256 - 8; o.uvy = r.sym() / 256 - 8; }
       objs.push(o);
     }
     for (const o of objs) {
@@ -294,6 +326,13 @@
     return { V: nv, F: nf };
   }
 
+  function isClosed(V, F) {      // watertight by position (split normals do not matter)
+    const key = v => Math.round(v[0] * 20000) + ',' + Math.round(v[1] * 20000) + ',' + Math.round(v[2] * 20000);
+    const ids = new Map(), idx = V.map(v => { const k = key(v); if (!ids.has(k)) ids.set(k, ids.size); return ids.get(k); });
+    const dir = new Set(); for (const f of F) for (let k = 0; k < 3; k++) dir.add(idx[f[k]] + '>' + idx[f[(k + 1) % 3]]);
+    for (const e of dir) { const p = e.split('>'); if (!dir.has(p[1] + '>' + p[0])) return false; }
+    return true;
+  }
   // opts: {budget, fit, yup, floor, split, crease}
   function objToScene(text, mtlText, opts) {
     opts = Object.assign({ budget: 500, fit: 3, yup: true, floor: true, split: true, crease: 50 }, opts || {});
@@ -335,7 +374,7 @@
         metal = m.pm || 0;
         const lum = (m.ke[0] + m.ke[1] + m.ke[2]) / 3; if (lum > 0.01) { emit = lum * 4; color = m.ke.map(x => Math.max(0, Math.min(1, x / Math.max(...m.ke)))); }
       }
-      objs.push({ name: g.name, pos, half, yaw: 0, color, rough, metal, emit, tex: 0, mesh: { verts, tris: sp.F } });
+      objs.push({ name: g.name, pos, half, yaw: 0, color, rough, metal, emit, tex: 0, cull: isClosed(sp.V, sp.F) ? 1 : 0, uvmode: 0, uvscale: 1, uvx: 0, uvy: 0, mesh: { verts, tris: sp.F } });
       report.outTris += sp.F.length; report.groups.push({ name: g.name, tris: sp.F.length, verts: sp.V.length });
     }
     if (objs.length > 24) objs.length = 24;
@@ -369,7 +408,31 @@
     return { obj: out.join('\n') + '\n', mtl: mtl.join('\n') + '\n' };
   }
 
-  const api = { encodeScene, decodeScene, objToScene, sceneToObj, parseOBJ, parseMTL, ALPHA_BASE: BASE, NSYM, PREFIX };
+  // ------------------------------------------------------------------ textures (SBT): RGB444, one symbol per pixel
+  function encodeTexture(rgb, w, h) {       // rgb: array/typed array of 3*w*h 8-bit values (display space)
+    if (w < 1 || h < 1 || w * h > 4096) throw new Error('Texture must have at most 4096 pixels (e.g. 64x64).');
+    const f = Float32Array.from(rgb), wr = new Writer('SBT'); wr.put(w); wr.put(h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {          // Floyd-Steinberg to 4 bits per channel
+      const q = [0, 0, 0];
+      for (let c = 0; c < 3; c++) {
+        const i = (y * w + x) * 3 + c, old = Math.max(0, Math.min(255, f[i])), n = Math.round(old / 17); q[c] = n;
+        const err = old - n * 17;
+        if (x + 1 < w) f[i + 3] += err * 7 / 16;
+        if (y + 1 < h) { if (x > 0) f[i + 3 * w - 3] += err * 3 / 16; f[i + 3 * w] += err * 5 / 16; if (x + 1 < w) f[i + 3 * w + 3] += err * 1 / 16; }
+      }
+      wr.put(q[0] * 256 + q[1] * 16 + q[2]);
+    }
+    return wr.toString();
+  }
+  function decodeTexture(str) {
+    const r = new Reader(str, ['SBT']); const w = r.sym(), h = r.sym();
+    if (w < 1 || h < 1 || w * h > 4096) throw new Error('Invalid texture size.');
+    const rgb = new Uint8Array(w * h * 3);
+    for (let i = 0; i < w * h; i++) { const v = r.sym(); rgb[i * 3] = (v >> 8) * 17; rgb[i * 3 + 1] = ((v >> 4) & 15) * 17; rgb[i * 3 + 2] = (v & 15) * 17; }
+    r.finish(); return { w, h, rgb };
+  }
+
+  const api = { encodeTexture, decodeTexture, encodeScene, decodeScene, objToScene, sceneToObj, parseOBJ, parseMTL, ALPHA_BASE: BASE, NSYM, PREFIX };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.SBL = api;
 })(typeof self !== 'undefined' ? self : this);
 
@@ -476,6 +539,53 @@
   $('oyup').addEventListener('change', () => { if (state.sceneDec) decode(); });
   $('dlobj').addEventListener('click', () => download('scene.obj', state.objOut));
   $('dlmtl').addEventListener('click', () => download('scene.mtl', state.mtlOut));
+
+  // ---------------------------------------------------------------- textures
+  const T = { w: 0, h: 0, rgb: null, bmp: null, dec: null };
+  const idrop = $('idrop');
+  idrop.addEventListener('click', () => $('ifile').click());
+  function loadImage(file) {
+    if (!file) return;
+    createImageBitmap(file).then(b => { T.bmp = b; $('iconv').disabled = false; $('istat').textContent = file.name + ' (' + b.width + '\u00d7' + b.height + ')'; }, () => msg($('imsg'), 'err', 'Could not read that image.'));
+  }
+  $('ifile').addEventListener('change', e => loadImage(e.target.files[0]));
+  ['dragenter', 'dragover'].forEach(ev => idrop.addEventListener(ev, e => { e.preventDefault(); idrop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(ev => idrop.addEventListener(ev, e => { e.preventDefault(); idrop.classList.remove('over'); }));
+  idrop.addEventListener('drop', e => loadImage(e.dataTransfer.files[0]));
+  $('isize').addEventListener('input', () => $('isv').textContent = $('isize').value);
+  function drawRGB(canvas, rgb, w, h) {
+    canvas.width = w; canvas.height = h; const ctx = canvas.getContext('2d'); const id = ctx.createImageData(w, h);
+    for (let i = 0; i < w * h; i++) { id.data[i * 4] = rgb[i * 3]; id.data[i * 4 + 1] = rgb[i * 3 + 1]; id.data[i * 4 + 2] = rgb[i * 3 + 2]; id.data[i * 4 + 3] = 255; }
+    ctx.putImageData(id, 0, 0); const k = Math.max(1, Math.floor(128 / Math.max(w, h))); canvas.style.width = (w * k) + 'px'; canvas.style.height = (h * k) + 'px';
+  }
+  $('iconv').addEventListener('click', () => {
+    clearMsg($('imsg')); $('iout').value = ''; $('icopy').disabled = true;
+    try {
+      const N = +$('isize').value, b = T.bmp; let w = N, h = N;
+      if ($('ikeep').checked) { const s = Math.min(N / b.width, N / b.height); w = Math.max(1, Math.round(b.width * s)); h = Math.max(1, Math.round(b.height * s)); }
+      const c = document.createElement('canvas'); c.width = w; c.height = h; const ctx = c.getContext('2d');
+      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(b, 0, 0, w, h);
+      const d = ctx.getImageData(0, 0, w, h).data, rgb = new Uint8Array(w * h * 3);
+      for (let i = 0; i < w * h; i++) { const a = d[i * 4 + 3] / 255; rgb[i * 3] = d[i * 4] * a + 255 * (1 - a); rgb[i * 3 + 1] = d[i * 4 + 1] * a + 255 * (1 - a); rgb[i * 3 + 2] = d[i * 4 + 2] * a + 255 * (1 - a); }
+      const str = SBL.encodeTexture(rgb, w, h); $('iout').value = str; $('icopy').disabled = false;
+      $('iostat').innerHTML = '<b>' + str.length.toLocaleString() + '</b> characters, ' + w + '\u00d7' + h;
+      const dec = SBL.decodeTexture(str); drawRGB($('icv1'), dec.rgb, dec.w, dec.h);
+      msg($('imsg'), 'ok', 'Done. Copy the string into the project\u2019s IMPORT TEXTURE prompt.');
+    } catch (err) { msg($('imsg'), 'err', err.message || String(err)); }
+  });
+  $('icopy').addEventListener('click', () => { const v = $('iout').value; const done = () => { $('icopy').textContent = 'Copied!'; setTimeout(() => $('icopy').textContent = 'Copy string', 1200); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(v).then(done, () => { $('iout').select(); document.execCommand('copy'); done(); }); else { $('iout').select(); document.execCommand('copy'); done(); } });
+  $('idec').addEventListener('click', () => {
+    clearMsg($('idmsg')); $('idpng').disabled = true;
+    try {
+      const d = SBL.decodeTexture($('iin').value); T.dec = d; drawRGB($('icv2'), d.rgb, d.w, d.h);
+      $('idstat').textContent = d.w + '\u00d7' + d.h + ' pixels'; $('idpng').disabled = false; msg($('idmsg'), 'ok', 'Decoded successfully.');
+    } catch (err) { msg($('idmsg'), 'err', err.message || String(err)); }
+  });
+  $('idpng').addEventListener('click', () => {
+    const c = document.createElement('canvas'); c.width = T.dec.w; c.height = T.dec.h; drawRGB(c, T.dec.rgb, T.dec.w, T.dec.h);
+    c.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'texture.png'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); });
+  });
 })();
 </script>
 </body>
