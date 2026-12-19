@@ -1,0 +1,1320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scratch Blender &middot; OBJ converter &amp; image renderer</title>
+<style>
+  :root { --bg:#1d1f23; --panel:#272a30; --panel2:#2e323a; --line:#3b404a; --txt:#e6e8ec; --dim:#9aa3b2; --acc:#4772b3; --acc2:#e87d0d; --ok:#5aa03a; --bad:#d9534f; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  header { padding:28px 20px 8px; max-width:1100px; margin:0 auto; }
+  h1 { margin:0 0 4px; font-size:26px; letter-spacing:.3px; }
+  h1 span { color:var(--acc2); }
+  p.sub { margin:0; color:var(--dim); }
+  main { max-width:1100px; margin:0 auto; padding:12px 20px 60px; display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+  @media (max-width:860px){ main { grid-template-columns:1fr; } .twocol { grid-template-columns:1fr !important; } }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:18px; }
+  h2 { margin:0 0 4px; font-size:18px; }
+  h2 small { color:var(--dim); font-weight:400; font-size:13px; }
+  .drop { border:2px dashed var(--line); border-radius:8px; padding:18px; text-align:center; color:var(--dim); cursor:pointer; margin:10px 0; transition:.15s; }
+  .drop.over { border-color:var(--acc); color:var(--txt); background:#252c3a; }
+  .drop b { color:var(--txt); }
+  .opts { display:grid; grid-template-columns:1fr 1fr; gap:8px 14px; margin:8px 0 12px; }
+  .opts label { display:flex; flex-direction:column; font-size:13px; color:var(--dim); gap:2px; }
+  .opts label.chk { flex-direction:row; align-items:center; gap:8px; color:var(--txt); }
+  input[type=range] { width:100%; }
+  input[type=number] { background:var(--panel2); border:1px solid var(--line); color:var(--txt); border-radius:6px; padding:5px 8px; width:100%; }
+  textarea { width:100%; min-height:130px; background:#15171a; color:#cfe3ff; border:1px solid var(--line); border-radius:8px; padding:10px; font:13px/1.4 ui-monospace,Menlo,Consolas,monospace; resize:vertical; word-break:break-all; }
+  button { background:var(--acc); color:#fff; border:0; border-radius:7px; padding:9px 16px; font:inherit; font-weight:600; cursor:pointer; }
+  button:hover { filter:brightness(1.12); } button:disabled { opacity:.4; cursor:default; }
+  button.alt { background:var(--panel2); border:1px solid var(--line); }
+  button.go { background:var(--acc2); }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin:10px 0; }
+  .stat { color:var(--dim); font-size:13px; }
+  .stat b { color:var(--txt); }
+  .msg { padding:8px 12px; border-radius:7px; font-size:13px; margin:8px 0; display:none; }
+  .msg.ok { display:block; background:#22331c; border:1px solid #3a5b2c; } .msg.err { display:block; background:#3a1f1e; border:1px solid #7a3532; }
+  canvas { width:100%; height:200px; background:#15171a; border:1px solid var(--line); border-radius:8px; display:block; cursor:grab; margin-top:10px; }
+  details { margin-top:14px; color:var(--dim); font-size:13px; } summary { cursor:pointer; color:var(--txt); }
+  ol { padding-left:20px; margin:6px 0; } code { background:var(--panel2); padding:1px 5px; border-radius:4px; }
+  canvas#rout { height:auto; cursor:default; display:none; margin-top:0; }
+  #rph { border:2px dashed var(--line); border-radius:8px; padding:70px 18px; text-align:center; color:var(--dim); }
+  select { background:var(--panel2); border:1px solid var(--line); color:var(--txt); border-radius:6px; padding:6px 8px; width:100%; font:inherit; }
+  progress { width:100%; height:10px; accent-color:var(--acc2); margin:6px 0 2px; }
+  footer { max-width:1100px; margin:0 auto; padding:0 20px 40px; color:var(--dim); font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Scratch <span>Blender</span> &middot; OBJ converter &amp; image renderer <small style="font-size:13px;color:var(--dim);font-weight:400">v1.2</small></h1>
+  <p class="sub">Turn an <code>.obj</code> into a short text string you can paste into the Scratch project &mdash; and turn strings exported from the project back into <code>.obj</code>. Version 1.2 adds <b>Render image</b>: paste the string from the project&rsquo;s EXPORT IMAGE button and get a real Full HD PNG. Everything runs in your browser; no files are uploaded anywhere.</p>
+</header>
+<main>
+  <section id="enc">
+    <h2>OBJ &rarr; string <small>(for the project's IMPORT button)</small></h2>
+    <div class="drop" id="drop"><b>Drop an .obj file here</b> (and optionally its .mtl), or click to choose<input id="file" type="file" accept=".obj,.mtl" multiple hidden></div>
+    <div class="stat" id="fname">No file loaded.</div>
+    <div class="opts">
+      <label>Triangle budget: <b id="bv">500</b><input id="budget" type="range" min="40" max="1500" step="10" value="500"></label>
+      <label>Fit to size (units, 0 = keep): <input id="fit" type="number" min="0" step="0.5" value="3"></label>
+      <label>Crease angle (smooth shading): <b id="cv">50&deg;</b><input id="crease" type="range" min="5" max="120" step="5" value="50"></label>
+      <label class="chk"><input id="yup" type="checkbox" checked> Y-up file (convert to Z-up)</label>
+      <label class="chk"><input id="floor" type="checkbox" checked> Place on the floor</label>
+      <label class="chk"><input id="split" type="checkbox" checked> Keep objects/groups separate</label>
+    </div>
+    <div class="row"><button class="go" id="convert" disabled>Convert to string</button><span class="stat" id="estat"></span></div>
+    <div class="msg" id="emsg"></div>
+    <textarea id="out" readonly placeholder="The string appears here. Copy it, then press IMPORT in the Scratch project and paste it into the prompt."></textarea>
+    <div class="row"><button id="copy" class="alt" disabled>Copy string</button><span class="stat" id="ostat"></span></div>
+    <canvas id="cv1" width="520" height="400"></canvas>
+  </section>
+
+  <section id="dec">
+    <h2>String &rarr; OBJ <small>(from the project's EXPORT button)</small></h2>
+    <textarea id="inp" placeholder="Paste the exported string here (it starts with SB2 or SBL)..."></textarea>
+    <div class="opts">
+      <label class="chk"><input id="oyup" type="checkbox" checked> Write Y-up OBJ (Blender &amp; most tools)</label>
+    </div>
+    <div class="row"><button class="go" id="decode">Convert to OBJ</button><span class="stat" id="dstat"></span></div>
+    <div class="msg" id="dmsg"></div>
+    <div class="row"><button class="alt" id="dlobj" disabled>Download scene.obj</button><button class="alt" id="dlmtl" disabled>Download scene.mtl</button></div>
+    <canvas id="cv2" width="520" height="400"></canvas>
+    <details open><summary>How it works with the Scratch project</summary>
+      <ol>
+        <li><b>Import:</b> drop an OBJ on the left, press <i>Convert</i>, copy the string. In the project press <code>IMPORT</code> (bottom bar) and paste into the prompt, then Enter. The model appears as a mesh object you can move, scale, rotate and render.</li>
+        <li><b>Export:</b> press <code>EXPORT</code> in the project. The string appears in a list box &mdash; click the text, <code>Ctrl+A</code>, <code>Ctrl+C</code>. Paste it on the right and download the OBJ + MTL.</li>
+      </ol>
+      Strings use one CJK character per value (12 bits) plus a checksum; they also carry texture IDs, UV settings and the back-face-culling flag, so damaged or truncated pastes are detected.
+    </details>
+  </section>
+
+  <section id="texsec" style="grid-column:1/-1">
+    <h2>Textures <small>(image &harr; string, for the project's TEXTURE &rarr; IMPORT / EXPORT buttons)</small></h2>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px" class="twocol">
+      <div>
+        <div class="drop" id="idrop"><b>Drop an image here</b> (PNG, JPG, WebP...) or click to choose<input id="ifile" type="file" accept="image/*" hidden></div>
+        <div class="opts">
+          <label>Max size (pixels): <b id="isv">32</b><input id="isize" type="range" min="8" max="64" step="8" value="32"></label>
+          <label class="chk"><input id="ikeep" type="checkbox" checked> Keep aspect ratio</label>
+        </div>
+        <div class="row"><button class="go" id="iconv" disabled>Convert image</button><span class="stat" id="istat"></span></div>
+        <div class="msg" id="imsg"></div>
+        <textarea id="iout" readonly placeholder="The texture string appears here. In the project: select an object &rarr; TEX tab &rarr; pick IMG 1-4 &rarr; IMPORT TEXTURE, then paste."></textarea>
+        <div class="row"><button id="icopy" class="alt" disabled>Copy string</button><span class="stat" id="iostat"></span></div>
+        <canvas id="icv1" width="128" height="128" style="height:128px;width:128px;image-rendering:pixelated"></canvas>
+      </div>
+      <div>
+        <textarea id="iin" placeholder="Paste an exported texture string here (it starts with SBT)..."></textarea>
+        <div class="row"><button class="go" id="idec">Convert to image</button><span class="stat" id="idstat"></span></div>
+        <div class="msg" id="idmsg"></div>
+        <div class="row"><button class="alt" id="idpng" disabled>Download texture.png</button></div>
+        <canvas id="icv2" width="128" height="128" style="height:128px;width:128px;image-rendering:pixelated"></canvas>
+        <details open><summary>Notes</summary>Textures are stored as 4 bits per colour channel (one character per pixel, Floyd&ndash;Steinberg dithered) up to 4096 pixels, e.g. 64&times;64. Four texture slots exist in the project; the object colour multiplies the texture. UV maps (Box, Planar, Sphere, Cylinder with scale and offset) are set per object in the project.</details>
+      </div>
+    </div>
+  </section>
+  <section id="rendsec" style="grid-column:1/-1">
+    <h2>Render image <small>(string from the project&rsquo;s EXPORT IMAGE button &rarr; real downloadable picture, up to Full HD)</small></h2>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px" class="twocol">
+      <div>
+        <textarea id="rin" placeholder="Paste the image string from the project here (it starts with SBR)..."></textarea>
+        <div class="stat" id="rinfo" style="margin-top:6px"></div>
+        <div class="opts">
+          <label>Size
+            <select id="rres"><option value="fhd" selected>Full HD 16:9 &ndash; 1920&times;1080</option><option value="fhd43">Full HD 4:3 &ndash; 1440&times;1080 (same framing as the project)</option><option value="hd">HD 16:9 &ndash; 1280&times;720</option><option value="prev">Preview &ndash; 640&times;360</option></select></label>
+          <label>16:9 framing
+            <select id="rfit"><option value="extend" selected>Wider view (keeps everything you framed)</option><option value="crop">Crop top &amp; bottom (keeps the width)</option></select></label>
+          <label>Quality
+            <select id="rq"><option value="draft">Draft &ndash; 8 samples</option><option value="normal" selected>Normal &ndash; 32 samples</option><option value="high">High &ndash; 96 samples</option><option value="ultra">Ultra &ndash; 256 samples</option></select></label>
+          <label>Threads
+            <select id="rth"><option value="auto" selected>Auto</option><option value="1">1</option><option value="2">2</option><option value="4">4</option><option value="8">8</option><option value="12">12</option></select></label>
+          <label class="chk"><input id="rdn" type="checkbox" checked> Denoise (keeps edges and textures)</label>
+          <label>Denoise strength<input id="rdns" type="range" min="0.4" max="2" step="0.1" value="1"></label>
+        </div>
+        <div class="row"><button class="go" id="rgo">Render</button><button class="alt" id="rstop" disabled>Stop</button><button id="rpng" disabled>Download PNG</button><button class="alt" id="rdemo">Load demo scene</button></div>
+        <progress id="rprog" max="1000" value="0"></progress>
+        <div class="stat" id="rstat"></div>
+        <div class="msg" id="rmsg"></div>
+        <details open><summary>Notes</summary>The project&rsquo;s EXPORT IMAGE button writes a short <code>SBR</code> string with your scene, camera, sun, sky, fog, floor and textures &mdash; the same idea as the OBJ export. This page then path-traces it at full resolution on your computer (several CPU threads), so a picture the project would need hours to draw takes about a minute. Look matches the project&rsquo;s renderer (same camera, materials, sun, sky, exposure and tonemapping) with real bounced light. The biggest size is Full HD; Stop keeps what has been rendered so far.</details>
+      </div>
+      <div>
+        <div id="rph">Your render appears here</div>
+        <canvas id="rout" width="16" height="9"></canvas>
+      </div>
+    </div>
+  </section>
+</main>
+<footer>Format: <code>SB2</code> (reads <code>SBL</code> too) &middot; textures <code>SBT</code> &middot; image jobs <code>SBR</code> &middot; box objects export as 12-triangle cubes &middot; materials export as <code>Kd / Pr / Pm / Ke</code> in the MTL. Meshes are reduced by vertex clustering to fit the triangle budget.</footer>
+
+<script>
+/* Scratch Blender codec (SBL1).
+ * Scene <-> compact string. Every value is one 12-bit symbol rendered as a CJK character
+ * (U+4E00 + value), so a mesh costs roughly 1 character per number.
+ */
+(function (root) {
+  'use strict';
+  const BASE = 0x4E00, NSYM = 4096, PREFIX = 'SB2';
+  const MAXV = 4000;          // max vertices per mesh object
+  const POS_OFF = 512, POS_SCALE = 16384;
+
+  // ------------------------------------------------------------------ string writer / reader
+  class Writer {
+    constructor(prefix) { this.a = []; this.chk = 0; this.prefix = prefix || PREFIX; }
+    put(v) {
+      v = Math.round(v);
+      if (v < 0) v = 0; if (v > NSYM - 1) v = NSYM - 1;
+      this.a.push(v); this.chk = (this.chk * 31 + v) % 4093;
+    }
+    put24(x) {
+      let v = Math.floor((x + POS_OFF) * POS_SCALE + 0.5);
+      if (v < 0) v = 0; if (v > 16777215) v = 16777215;
+      this.put(Math.floor(v / 4096)); this.put(v % 4096);
+    }
+    toString() {
+      let s = this.prefix;
+      const parts = [];
+      for (let i = 0; i < this.a.length; i += 4096) parts.push(String.fromCharCode.apply(null, this.a.slice(i, i + 4096).map(v => BASE + v)));
+      return s + parts.join('') + String.fromCharCode(BASE + this.chk);
+    }
+  }
+  class Reader {
+    constructor(str, kinds) {
+      str = String(str).replace(/\s+/g, '');
+      const head = str.slice(0, 3); kinds = kinds || ['SBL', 'SB2'];
+      if (kinds.indexOf(head) < 0) throw new Error('Not a Scratch Blender string (expected a prefix of ' + kinds.join(' / ') + ').');
+      this.v = head === 'SBL' ? 1 : 2;
+      this.s = str.slice(3); this.i = 0; this.chk = 0;
+      const n = this.s.length;
+      if (n < 2) throw new Error('String is too short.');
+    }
+    get() {
+      if (this.i >= this.s.length) throw new Error('String ended unexpectedly (was it truncated when pasting?).');
+      const c = this.s.charCodeAt(this.i++) - BASE;
+      if (c < 0 || c >= NSYM) throw new Error('Unexpected character at position ' + (this.i + 3) + '.');
+      return c;
+    }
+    sym() { const v = this.get(); this.chk = (this.chk * 31 + v) % 4093; return v; }
+    sym24() { const hi = this.sym(), lo = this.sym(); return (hi * 4096 + lo) / POS_SCALE - POS_OFF; }
+    finish() {
+      const want = this.chk, got = this.get();
+      if (want !== got) throw new Error('Checksum mismatch - the string is damaged or incomplete.');
+    }
+  }
+
+  // ------------------------------------------------------------------ scene encode / decode
+  // object: {pos:[3], half:[3], yaw, color:[3], rough, metal, emit, tex, mesh:null | {verts:[[x,y,z]], tris:[[a,b,c]]}}
+  function writeObjs(w, objs) {
+    w.put(objs.length);
+    for (const o of objs) {
+      for (let i = 0; i < 3; i++) w.put24(o.pos[i]);
+      for (let i = 0; i < 3; i++) w.put24(o.half[i]);
+      const yaw = ((o.yaw % 360) + 360) % 360;
+      w.put(yaw * 4095 / 360);
+      for (let i = 0; i < 3; i++) w.put(Math.max(0, Math.min(1, o.color[i])) * 4095);
+      w.put(Math.max(0, Math.min(1, o.rough)) * 4095);
+      w.put(Math.max(0, Math.min(1, o.metal)) * 4095);
+      w.put(Math.max(0, Math.min(102, o.emit)) * 40);
+      w.put(o.tex | 0);
+      if (o.mesh) { w.put(o.mesh.verts.length); w.put(o.mesh.tris.length); } else { w.put(0); w.put(0); }
+      w.put(o.cull ? 1 : 0); w.put(o.uvmode | 0); w.put((o.uvscale === undefined ? 1 : o.uvscale) * 64);
+      w.put(((o.uvx || 0) + 8) * 256); w.put(((o.uvy || 0) + 8) * 256);
+    }
+    for (const o of objs) {
+      if (!o.mesh) continue;
+      for (const v of o.mesh.verts) for (let i = 0; i < 3; i++) w.put((Math.max(-1, Math.min(1, v[i])) + 1) * 2047.5);
+      for (const t of o.mesh.tris) { w.put(t[0]); w.put(t[1]); w.put(t[2]); }
+    }
+  }
+  function encodeScene(objs) { const w = new Writer(); writeObjs(w, objs); return w.toString(); }
+  function readObjs(r) {
+    const n = r.sym(); const objs = [];
+    for (let k = 0; k < n; k++) {
+      const o = { pos: [r.sym24(), r.sym24(), r.sym24()], half: [r.sym24(), r.sym24(), r.sym24()] };
+      o.yaw = r.sym() * 360 / 4095;
+      o.color = [r.sym() / 4095, r.sym() / 4095, r.sym() / 4095];
+      o.rough = r.sym() / 4095; o.metal = r.sym() / 4095; o.emit = r.sym() / 40; o.tex = r.sym();
+      o._nv = r.sym(); o._nt = r.sym(); o.mesh = null;
+      o.cull = 0; o.uvmode = 0; o.uvscale = 1; o.uvx = 0; o.uvy = 0;
+      if (r.v === 2) { o.cull = r.sym(); o.uvmode = r.sym(); o.uvscale = r.sym() / 64; if (o.uvscale < 0.05) o.uvscale = 1; o.uvx = r.sym() / 256 - 8; o.uvy = r.sym() / 256 - 8; }
+      objs.push(o);
+    }
+    for (const o of objs) {
+      if (!o._nv) { delete o._nv; delete o._nt; continue; }
+      const verts = [], tris = [];
+      for (let i = 0; i < o._nv; i++) verts.push([r.sym() / 2047.5 - 1, r.sym() / 2047.5 - 1, r.sym() / 2047.5 - 1]);
+      for (let i = 0; i < o._nt; i++) {
+        const a = r.sym(), b = r.sym(), c = r.sym();
+        if (a >= o._nv || b >= o._nv || c >= o._nv) throw new Error('Triangle index out of range.');
+        tris.push([a, b, c]);
+      }
+      o.mesh = { verts, tris }; delete o._nv; delete o._nt;
+    }
+    return objs;
+  }
+  function decodeScene(str) { const r = new Reader(str); const objs = readObjs(r); r.finish(); return objs; }
+
+  // ------------------------------------------------------------------ render jobs (SBR): camera + world + textures + scene
+  // job: {cam:{tx,ty,tz,az,el,d,focal,apert}, world:{sunaz,sunel,sunstr,sunr,skystr,expo,fogd,sc:[3],sh:[3],sz:[3]},
+  //       floor:{color:[3],rough,tex}, rspp, rmaxd, textures:[{w,h,rgb}], objs}
+  function encodeRender(j) {
+    const w = new Writer('SBR'); w.put(1);
+    const c = j.cam, v = j.world, f = j.floor;
+    [c.tx, c.ty, c.tz, c.az, c.el, c.d, c.focal, c.apert, v.sunaz, v.sunel, v.sunstr, v.sunr, v.skystr, v.expo, v.fogd,
+      v.sc[0], v.sc[1], v.sc[2], v.sh[0], v.sh[1], v.sh[2], v.sz[0], v.sz[1], v.sz[2], f.color[0], f.color[1], f.color[2], f.rough].forEach(x => w.put24(x));
+    w.put(f.tex | 0); w.put(j.rspp | 0); w.put(j.rmaxd | 0);
+    for (let s = 0; s < 4; s++) {
+      const t = (j.textures || [])[s];
+      if (!t || !t.w) { w.put(0); w.put(0); continue; }
+      w.put(t.w); w.put(t.h);
+      for (let i = 0; i < t.w * t.h; i++) w.put(Math.round(t.rgb[i * 3] / 17) * 256 + Math.round(t.rgb[i * 3 + 1] / 17) * 16 + Math.round(t.rgb[i * 3 + 2] / 17));
+    }
+    writeObjs(w, j.objs);
+    return w.toString();
+  }
+  function decodeRender(str) {
+    const r = new Reader(str, ['SBR']);
+    if (r.sym() !== 1) throw new Error('This image string was made by a newer version of the project.');
+    const h = []; for (let i = 0; i < 28; i++) h.push(r.sym24());
+    const ftex = r.sym(), rspp = r.sym(), rmaxd = r.sym(), textures = [];
+    for (let s = 0; s < 4; s++) {
+      const w = r.sym(), hh = r.sym();
+      if (!w || !hh) { textures.push({ w: 0, h: 0, lin: null }); continue; }
+      if (w * hh > 4096) throw new Error('Invalid texture size in the image string.');
+      const lin = new Float32Array(w * hh * 3);
+      for (let i = 0; i < w * hh; i++) { const v = r.sym(); lin[i * 3] = Math.pow((v >> 8) / 15, 2); lin[i * 3 + 1] = Math.pow(((v >> 4) & 15) / 15, 2); lin[i * 3 + 2] = Math.pow((v & 15) / 15, 2); }
+      textures.push({ w, h: hh, lin });
+    }
+    const objs = readObjs(r); r.finish();
+    return {
+      cam: { tx: h[0], ty: h[1], tz: h[2], az: h[3], el: h[4], d: h[5], focal: h[6] > 50 ? h[6] : 450, apert: Math.max(0, h[7]) },
+      world: { sunaz: h[8], sunel: h[9], sunstr: Math.max(0, h[10]), sunr: Math.max(0, h[11]), skystr: Math.max(0, h[12]), expo: h[13] > 0 ? h[13] : 1, fogd: Math.max(0, h[14]), sc: [h[15], h[16], h[17]], sh: [h[18], h[19], h[20]], sz: [h[21], h[22], h[23]] },
+      floor: { color: [h[24], h[25], h[26]], rough: Math.max(0, Math.min(1, h[27])), tex: ftex }, rspp, rmaxd, textures, objs
+    };
+  }
+
+  // ------------------------------------------------------------------ OBJ / MTL parsing
+  function parseMTL(text) {
+    const mats = {}; let cur = null;
+    for (const raw of text.split(/\r?\n/)) {
+      const l = raw.trim(); if (!l || l[0] === '#') continue;
+      const p = l.split(/\s+/), k = p[0];
+      if (k === 'newmtl') { cur = mats[p.slice(1).join(' ')] = { kd: [0.8, 0.8, 0.8], ke: [0, 0, 0], pr: null, pm: 0, ns: null }; }
+      else if (!cur) continue;
+      else if (k === 'Kd') cur.kd = [+p[1], +p[2], +p[3]];
+      else if (k === 'Ke') cur.ke = [+p[1], +p[2], +p[3]];
+      else if (k === 'Pr') cur.pr = +p[1];
+      else if (k === 'Pm') cur.pm = +p[1];
+      else if (k === 'Ns') cur.ns = +p[1];
+    }
+    return mats;
+  }
+  function tokens(s, a, b) {          // fast whitespace tokenizer for one line slice
+    const out = []; let i = a;
+    while (i < b) {
+      let ch = s.charCodeAt(i);
+      while (i < b && (ch === 32 || ch === 9 || ch === 13)) ch = s.charCodeAt(++i);
+      if (i >= b) break;
+      const st = i;
+      while (i < b && ch !== 32 && ch !== 9 && ch !== 13) ch = s.charCodeAt(++i);
+      out.push(s.slice(st, i));
+    }
+    return out;
+  }
+  function parseOBJ(text) {
+    const V = []; const groups = []; let g = null, curName = 'object', curMat = '';
+    const getGroup = () => { if (!g || g.name !== curName) { g = groups.find(x => x.name === curName); if (!g) { g = { name: curName, faces: [], mat: '' }; groups.push(g); } } return g; };
+    const N = text.length; let pos = 0;
+    while (pos < N) {
+      let e = text.indexOf('\n', pos); if (e < 0) e = N;
+      if (e - pos >= 2) {
+        const c = text.charCodeAt(pos), c1 = text.charCodeAt(pos + 1);
+        if (c === 118 && c1 === 32) {                              // "v "
+          const t = tokens(text, pos + 2, e); V.push([+t[0], +t[1], +t[2]]);
+        } else if (c === 102 && c1 === 32) {                       // "f "
+          const p = tokens(text, pos + 2, e); const idx = [];
+          for (let q = 0; q < p.length; q++) { let i = parseInt(p[q], 10); if (i < 0) i = V.length + i; else i = i - 1; if (i >= 0 && i < V.length) idx.push(i); }
+          const gg = getGroup(); if (!gg.mat) gg.mat = curMat;
+          for (let k = 1; k + 1 < idx.length; k++) gg.faces.push([idx[0], idx[k], idx[k + 1]]);
+        } else if (c === 111 || c === 103) {                        // o / g
+          const nm = text.slice(pos, e).trim().split(/\s+/).slice(1).join(' '); if (nm) curName = nm;
+        } else if (c === 117 && text.startsWith('usemtl', pos)) { curMat = text.slice(pos, e).trim().split(/\s+/).slice(1).join(' '); }
+      }
+      pos = e + 1;
+    }
+    return { V, groups: groups.filter(x => x.faces.length) };
+  }
+
+  // ------------------------------------------------------------------ mesh processing
+  function signedVolume(V, F) {
+    let s = 0;
+    for (const f of F) { const a = V[f[0]], b = V[f[1]], c = V[f[2]];
+      s += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6; }
+    return s;
+  }
+  function compact(V, F) {        // drop unused verts
+    const map = new Int32Array(V.length).fill(-1), nv = [], nf = [];
+    for (const f of F) { const t = [0, 0, 0]; for (let k = 0; k < 3; k++) { if (map[f[k]] < 0) { map[f[k]] = nv.length; nv.push(V[f[k]]); } t[k] = map[f[k]]; } nf.push(t); }
+    return { V: nv, F: nf };
+  }
+  function clusterOnce(V, F, res, lo, size) {
+    const key = new Map(); const sum = []; const cnt = []; const rep = new Int32Array(V.length);
+    for (let i = 0; i < V.length; i++) {
+      const v = V[i];
+      const kx = Math.min(res - 1, Math.floor((v[0] - lo[0]) / size[0] * res)), ky = Math.min(res - 1, Math.floor((v[1] - lo[1]) / size[1] * res)), kz = Math.min(res - 1, Math.floor((v[2] - lo[2]) / size[2] * res));
+      const k = (kx * res + ky) * res + kz; let id = key.get(k);
+      if (id === undefined) { id = sum.length; key.set(k, id); sum.push([0, 0, 0]); cnt.push(0); }
+      sum[id][0] += v[0]; sum[id][1] += v[1]; sum[id][2] += v[2]; cnt[id]++; rep[i] = id;
+    }
+    const nv = sum.map((s, i) => [s[0] / cnt[i], s[1] / cnt[i], s[2] / cnt[i]]);
+    const seen = new Map(), nf = [];          // numeric duplicate-face test (no string building)
+    for (const f of F) {
+      const a = rep[f[0]], b = rep[f[1]], c = rep[f[2]];
+      if (a === b || b === c || a === c) continue;
+      let x = a, y = b, z = c, t;
+      if (x > y) { t = x; x = y; y = t; } if (y > z) { t = y; y = z; z = t; } if (x > y) { t = x; x = y; y = t; }
+      const k1 = x * 4194304 + y, arr = seen.get(k1);
+      if (arr) { if (arr.indexOf(z) >= 0) continue; arr.push(z); } else seen.set(k1, [z]);
+      nf.push([a, b, c]);
+    }
+    return { V: nv, F: nf };
+  }
+  function decimate(V, F, target) {
+    if (F.length <= target) return { V, F };
+    const lo = [1e30, 1e30, 1e30], hi = [-1e30, -1e30, -1e30];
+    for (const v of V) for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], v[i]); hi[i] = Math.max(hi[i], v[i]); }
+    const size = [Math.max(hi[0] - lo[0], 1e-9), Math.max(hi[1] - lo[1], 1e-9), Math.max(hi[2] - lo[2], 1e-9)];
+    let a = 2, b = 160, best = null;
+    while (a <= b) {
+      const m = (a + b) >> 1; const r = clusterOnce(V, F, m, lo, size);
+      if (r.F.length <= target) { best = r; a = m + 1; } else b = m - 1;
+    }
+    if (!best) best = clusterOnce(V, F, 2, lo, size);
+    return compact(best.V, best.F);
+  }
+  function faceNormal(V, f) {
+    const a = V[f[0]], b = V[f[1]], c = V[f[2]];
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    return [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+  }
+  function splitCreases(V, F, creaseDeg) {
+    const cosT = Math.cos(creaseDeg * Math.PI / 180);
+    const inc = V.map(() => []);
+    F.forEach((f, fi) => { for (let k = 0; k < 3; k++) inc[f[k]].push([fi, k]); });
+    const fn = F.map(f => { const n = faceNormal(V, f); const l = Math.hypot(n[0], n[1], n[2]) || 1; return [n[0] / l, n[1] / l, n[2] / l]; });
+    const nv = [], nf = F.map(f => [0, 0, 0]);
+    for (let vi = 0; vi < V.length; vi++) {
+      const clusters = [];
+      for (const [fi, k] of inc[vi]) {
+        let cl = null;
+        for (const c of clusters) { if (c.n[0] * fn[fi][0] + c.n[1] * fn[fi][1] + c.n[2] * fn[fi][2] > cosT) { cl = c; break; } }
+        if (!cl) { cl = { n: fn[fi].slice(), id: nv.length }; nv.push(V[vi]); clusters.push(cl); }
+        nf[fi][k] = cl.id;
+      }
+    }
+    return { V: nv, F: nf };
+  }
+
+  function isClosed(V, F) {      // watertight by position (split normals do not matter)
+    const key = v => Math.round(v[0] * 20000) + ',' + Math.round(v[1] * 20000) + ',' + Math.round(v[2] * 20000);
+    const ids = new Map(), idx = V.map(v => { const k = key(v); if (!ids.has(k)) ids.set(k, ids.size); return ids.get(k); });
+    const K = ids.size + 1, dir = new Set(); for (const f of F) for (let k = 0; k < 3; k++) dir.add(idx[f[k]] * K + idx[f[(k + 1) % 3]]);
+    for (const e of dir) { const a = Math.floor(e / K), b = e % K; if (!dir.has(b * K + a)) return false; }
+    return true;
+  }
+  // opts: {budget, fit, yup, floor, split, crease}
+  function objToScene(text, mtlText, opts) {
+    opts = Object.assign({ budget: 500, fit: 3, yup: true, floor: true, split: true, crease: 50 }, opts || {});
+    const parsed = parseOBJ(text);
+    if (!parsed.groups.length) throw new Error('No faces found in the OBJ file.');
+    const mats = mtlText ? parseMTL(mtlText) : {};
+    let V = parsed.V.map(v => opts.yup ? [v[0], -v[2], v[1]] : v.slice());
+    // global fit
+    const lo = [1e30, 1e30, 1e30], hi = [-1e30, -1e30, -1e30];
+    for (const g of parsed.groups) for (const f of g.faces) for (const i of f) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], V[i][k]); hi[k] = Math.max(hi[k], V[i][k]); }
+    const dim = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], 1e-9);
+    const s = opts.fit > 0 ? opts.fit / dim : 1;
+    const cx = (lo[0] + hi[0]) / 2, cy = (lo[1] + hi[1]) / 2, zlo = opts.floor ? lo[2] : (lo[2] + hi[2]) / 2;
+    V = V.map(v => [(v[0] - cx) * s, (v[1] - cy) * s, (v[2] - zlo) * s]);
+    let groups = parsed.groups;
+    if (!opts.split) groups = [{ name: 'merged', faces: [].concat(...groups.map(g => g.faces)), mat: groups[0].mat }];
+    groups = groups.slice().sort((a, b) => b.faces.length - a.faces.length).slice(0, 24);
+    const totalF = groups.reduce((a, g) => a + g.faces.length, 0);
+    const objs = []; const report = { inTris: totalF, outTris: 0, groups: [] };
+    for (const g of groups) {
+      let c = compact(V, g.faces);
+      let Vg = c.V, Fg = c.F;
+      if (signedVolume(Vg, Fg) < 0) Fg = Fg.map(f => [f[0], f[2], f[1]]);
+      const share = Math.max(12, Math.floor(opts.budget * g.faces.length / totalF));
+      let d = decimate(Vg, Fg, share);
+      let sp = splitCreases(d.V, d.F, opts.crease);
+      let tg = share;
+      while (sp.V.length > MAXV && tg > 12) { tg = Math.floor(tg * 0.8); d = decimate(Vg, Fg, tg); sp = splitCreases(d.V, d.F, opts.crease); }
+      if (!sp.F.length) continue;
+      const l2 = [1e30, 1e30, 1e30], h2 = [-1e30, -1e30, -1e30];
+      for (const v of sp.V) for (let k = 0; k < 3; k++) { l2[k] = Math.min(l2[k], v[k]); h2[k] = Math.max(h2[k], v[k]); }
+      const pos = [0, 1, 2].map(k => (l2[k] + h2[k]) / 2), half = [0, 1, 2].map(k => Math.max((h2[k] - l2[k]) / 2, 0.001));
+      const verts = sp.V.map(v => [(v[0] - pos[0]) / half[0], (v[1] - pos[1]) / half[1], (v[2] - pos[2]) / half[2]]);
+      const m = mats[g.mat] || null;
+      let rough = 0.5, metal = 0, emit = 0, color = [0.8, 0.8, 0.8];
+      if (m) {
+        color = m.kd.map(x => Math.max(0, Math.min(1, x)));
+        if (m.pr !== null) rough = m.pr; else if (m.ns !== null) rough = 1 - Math.sqrt(Math.max(0, Math.min(1000, m.ns)) / 1000);
+        metal = m.pm || 0;
+        const lum = (m.ke[0] + m.ke[1] + m.ke[2]) / 3; if (lum > 0.01) { emit = lum * 4; color = m.ke.map(x => Math.max(0, Math.min(1, x / Math.max(...m.ke)))); }
+      }
+      objs.push({ name: g.name, pos, half, yaw: 0, color, rough, metal, emit, tex: 0, cull: isClosed(sp.V, sp.F) ? 1 : 0, uvmode: 0, uvscale: 1, uvx: 0, uvy: 0, mesh: { verts, tris: sp.F } });
+      report.outTris += sp.F.length; report.groups.push({ name: g.name, tris: sp.F.length, verts: sp.V.length });
+    }
+    if (objs.length > 24) objs.length = 24;
+    return { objs, report };
+  }
+
+  // ------------------------------------------------------------------ scene -> OBJ/MTL
+  const BOX_V = [[-1,-1,-1],[1,-1,-1],[-1,1,-1],[1,1,-1],[-1,-1,1],[1,-1,1],[-1,1,1],[1,1,1]];
+  // outward CCW triangles (0-based)
+  const BOX_T = [[1,3,7],[1,7,5],[0,4,6],[0,6,2],[2,6,7],[2,7,3],[0,1,5],[0,5,4],[4,5,7],[4,7,6],[0,2,3],[0,3,1]];
+  function sceneToObj(objs, opts) {
+    opts = Object.assign({ yup: true }, opts || {});
+    const out = ['# Exported from Scratch Blender', 'mtllib scene.mtl'], mtl = ['# Scratch Blender materials'];
+    let base = 0;
+    objs.forEach((o, k) => {
+      const name = 'Object_' + (k + 1);
+      const mv = o.mesh ? o.mesh.verts : BOX_V, mt = o.mesh ? o.mesh.tris : BOX_T;
+      const co = Math.cos(o.yaw * Math.PI / 180), si = Math.sin(o.yaw * Math.PI / 180);
+      out.push('o ' + name, 'usemtl mat_' + (k + 1));
+      for (const v of mv) {
+        const lx = v[0] * o.half[0], ly = v[1] * o.half[1], lz = v[2] * o.half[2];
+        let x = o.pos[0] + lx * co - ly * si, y = o.pos[1] + lx * si + ly * co, z = o.pos[2] + lz;
+        if (opts.yup) { const t = y; y = z; z = -t; }
+        out.push('v ' + x.toFixed(5) + ' ' + y.toFixed(5) + ' ' + z.toFixed(5));
+      }
+      for (const t of mt) out.push('f ' + (t[0] + 1 + base) + ' ' + (t[1] + 1 + base) + ' ' + (t[2] + 1 + base));
+      base += mv.length;
+      mtl.push('newmtl mat_' + (k + 1), 'Kd ' + o.color.map(x => x.toFixed(4)).join(' '), 'Pr ' + o.rough.toFixed(3), 'Pm ' + o.metal.toFixed(3),
+        'Ke ' + o.color.map(x => (x * o.emit).toFixed(4)).join(' '), 'illum 2', '');
+    });
+    return { obj: out.join('\n') + '\n', mtl: mtl.join('\n') + '\n' };
+  }
+
+  // ------------------------------------------------------------------ textures (SBT): RGB444, one symbol per pixel
+  function encodeTexture(rgb, w, h) {       // rgb: array/typed array of 3*w*h 8-bit values (display space)
+    if (w < 1 || h < 1 || w * h > 4096) throw new Error('Texture must have at most 4096 pixels (e.g. 64x64).');
+    const f = Float32Array.from(rgb), wr = new Writer('SBT'); wr.put(w); wr.put(h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {          // Floyd-Steinberg to 4 bits per channel
+      const q = [0, 0, 0];
+      for (let c = 0; c < 3; c++) {
+        const i = (y * w + x) * 3 + c, old = Math.max(0, Math.min(255, f[i])), n = Math.round(old / 17); q[c] = n;
+        const err = old - n * 17;
+        if (x + 1 < w) f[i + 3] += err * 7 / 16;
+        if (y + 1 < h) { if (x > 0) f[i + 3 * w - 3] += err * 3 / 16; f[i + 3 * w] += err * 5 / 16; if (x + 1 < w) f[i + 3 * w + 3] += err * 1 / 16; }
+      }
+      wr.put(q[0] * 256 + q[1] * 16 + q[2]);
+    }
+    return wr.toString();
+  }
+  function decodeTexture(str) {
+    const r = new Reader(str, ['SBT']); const w = r.sym(), h = r.sym();
+    if (w < 1 || h < 1 || w * h > 4096) throw new Error('Invalid texture size.');
+    const rgb = new Uint8Array(w * h * 3);
+    for (let i = 0; i < w * h; i++) { const v = r.sym(); rgb[i * 3] = (v >> 8) * 17; rgb[i * 3 + 1] = ((v >> 4) & 15) * 17; rgb[i * 3 + 2] = (v & 15) * 17; }
+    r.finish(); return { w, h, rgb };
+  }
+
+  const api = { encodeTexture, decodeTexture, encodeScene, decodeScene, encodeRender, decodeRender, objToScene, sceneToObj, parseOBJ, parseMTL, ALPHA_BASE: BASE, NSYM, PREFIX };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.SBL = api;
+})(typeof self !== 'undefined' ? self : this);
+
+</script>
+<script>
+(function () {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const state = { objText: null, mtlText: null, objName: '', sceneEnc: null, sceneDec: null, objOut: '', mtlOut: '' };
+
+  // ---------------------------------------------------------------- preview (rotating wireframe)
+  function makePreview(canvas) {
+    const ctx = canvas.getContext('2d'); let scene = null, yaw = 0.6, pitch = 0.45, drag = null, zoom = 1;
+    function edges(o) {
+      const out = [], co = Math.cos(o.yaw * Math.PI / 180), si = Math.sin(o.yaw * Math.PI / 180);
+      const tf = v => { const lx = v[0] * o.half[0], ly = v[1] * o.half[1], lz = v[2] * o.half[2]; return [o.pos[0] + lx * co - ly * si, o.pos[1] + lx * si + ly * co, o.pos[2] + lz]; };
+      if (o.mesh) { const P = o.mesh.verts.map(tf); for (const t of o.mesh.tris) out.push([P[t[0]], P[t[1]]], [P[t[1]], P[t[2]]], [P[t[2]], P[t[0]]]); }
+      else { const B = [[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]].map(tf); [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]].forEach(e => out.push([B[e[0]], B[e[1]]])); }
+      return out;
+    }
+    function draw() {
+      const W = canvas.width, H = canvas.height; ctx.clearRect(0, 0, W, H);
+      if (!scene || !scene.length) { ctx.fillStyle = '#6b7380'; ctx.font = '14px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('preview', W / 2, H / 2); return; }
+      let all = []; scene.forEach(o => { all = all.concat(edges(o).map(e => ({ e, c: o.color }))); });
+      let lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+      all.forEach(x => x.e.forEach(p => { for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], p[k]); hi[k] = Math.max(hi[k], p[k]); } }));
+      const c = [0, 1, 2].map(k => (lo[k] + hi[k]) / 2), R = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], 1e-6) / 2;
+      const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+      const pr = p => { const x = p[0] - c[0], y = p[1] - c[1], z = p[2] - c[2]; const x1 = x * cy - y * sy, y1 = x * sy + y * cy; const y2 = y1 * cp - z * sp, z2 = y1 * sp + z * cp; const s = zoom * Math.min(W, H) * 0.42 / R; return [W / 2 + x1 * s, H / 2 - z2 * s, y2]; };
+      ctx.lineWidth = 1; 
+      for (const x of all) { const a = pr(x.e[0]), b = pr(x.e[1]); ctx.strokeStyle = 'rgba(' + x.c.map(v => Math.round(80 + 175 * Math.sqrt(v))).join(',') + ',0.75)'; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
+    }
+    canvas.addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY]; canvas.style.cursor = 'grabbing'; canvas.setPointerCapture(e.pointerId); });
+    canvas.addEventListener('pointermove', e => { if (!drag) return; yaw += (e.clientX - drag[0]) * 0.01; pitch = Math.max(-1.5, Math.min(1.5, pitch + (e.clientY - drag[1]) * 0.01)); drag = [e.clientX, e.clientY]; draw(); });
+    canvas.addEventListener('pointerup', () => { drag = null; canvas.style.cursor = 'grab'; });
+    canvas.addEventListener('wheel', e => { e.preventDefault(); zoom = Math.max(0.3, Math.min(4, zoom * (e.deltaY > 0 ? 0.92 : 1.08))); draw(); }, { passive: false });
+    draw();
+    return { set(s) { scene = s; draw(); } };
+  }
+  const pv1 = makePreview($('cv1')), pv2 = makePreview($('cv2'));
+
+  // ---------------------------------------------------------------- helpers
+  function msg(el, kind, text) { el.className = 'msg ' + kind; el.textContent = text; }
+  function clearMsg(el) { el.className = 'msg'; el.textContent = ''; }
+  function download(name, text) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = name;
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+
+  // ---------------------------------------------------------------- encode side
+  function loadFiles(files) {
+    const list = Array.from(files); const objF = list.find(f => /\.obj$/i.test(f.name)), mtlF = list.find(f => /\.mtl$/i.test(f.name));
+    if (objF) { state.mtlText = null; objF.text().then(t => { state.objText = t; state.objName = objF.name; refreshName(); }); }
+    if (mtlF) mtlF.text().then(t => { state.mtlText = t; refreshName(); });
+    if (!objF && !mtlF) msg($('emsg'), 'err', 'Please choose an .obj (and optionally an .mtl) file.');
+  }
+  function refreshName() {
+    $('fname').innerHTML = state.objText ? '<b>' + state.objName.replace(/</g, '&lt;') + '</b> loaded (' + (state.objText.length / 1024).toFixed(0) + ' KB)' + (state.mtlText ? ' + materials' : '') : 'No file loaded.';
+    $('convert').disabled = !state.objText;
+  }
+  const drop = $('drop');
+  drop.addEventListener('click', () => $('file').click());
+  $('file').addEventListener('change', e => loadFiles(e.target.files));
+  ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', e => loadFiles(e.dataTransfer.files));
+  $('budget').addEventListener('input', () => $('bv').textContent = $('budget').value);
+  $('crease').addEventListener('input', () => $('cv').innerHTML = $('crease').value + '&deg;');
+
+  function convert() {
+    clearMsg($('emsg')); $('out').value = ''; $('copy').disabled = true;
+    try {
+      const t0 = performance.now();
+      const res = SBL.objToScene(state.objText, state.mtlText, { budget: +$('budget').value, fit: +$('fit').value, yup: $('yup').checked, floor: $('floor').checked, split: $('split').checked, crease: +$('crease').value });
+      const str = SBL.encodeScene(res.objs);
+      $('out').value = str; $('copy').disabled = false; state.sceneEnc = res.objs; pv1.set(res.objs);
+      $('ostat').innerHTML = '<b>' + str.length.toLocaleString() + '</b> characters';
+      $('estat').textContent = res.report.inTris.toLocaleString() + ' \u2192 ' + res.report.outTris.toLocaleString() + ' triangles, ' + res.objs.length + ' object' + (res.objs.length === 1 ? '' : 's') + ' (' + Math.round(performance.now() - t0) + ' ms)';
+      msg($('emsg'), 'ok', 'Done. Copy the string and paste it into the project\u2019s IMPORT prompt.');
+      if (res.report.outTris > 1200) msg($('emsg'), 'ok', 'Done. Note: more than ~1200 triangles bakes slowly in Render mode.');
+    } catch (err) { msg($('emsg'), 'err', err.message || String(err)); }
+  }
+  $('convert').addEventListener('click', convert);
+  $('copy').addEventListener('click', () => {
+    const v = $('out').value; const done = () => { $('copy').textContent = 'Copied!'; setTimeout(() => $('copy').textContent = 'Copy string', 1200); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(v).then(done, () => { $('out').select(); document.execCommand('copy'); done(); });
+    else { $('out').select(); document.execCommand('copy'); done(); }
+  });
+
+  // ---------------------------------------------------------------- decode side
+  function decode() {
+    clearMsg($('dmsg')); $('dlobj').disabled = $('dlmtl').disabled = true;
+    try {
+      const objs = SBL.decodeScene($('inp').value);
+      const out = SBL.sceneToObj(objs, { yup: $('oyup').checked });
+      state.objOut = out.obj; state.mtlOut = out.mtl; state.sceneDec = objs; pv2.set(objs);
+      const tris = objs.reduce((a, o) => a + (o.mesh ? o.mesh.tris.length : 12), 0);
+      $('dstat').textContent = objs.length + ' object' + (objs.length === 1 ? '' : 's') + ', ' + tris.toLocaleString() + ' triangles';
+      $('dlobj').disabled = $('dlmtl').disabled = false;
+      msg($('dmsg'), 'ok', 'Decoded successfully. Download the OBJ and MTL (keep them in the same folder).');
+    } catch (err) { msg($('dmsg'), 'err', err.message || String(err)); }
+  }
+  $('decode').addEventListener('click', decode);
+  $('oyup').addEventListener('change', () => { if (state.sceneDec) decode(); });
+  $('dlobj').addEventListener('click', () => download('scene.obj', state.objOut));
+  $('dlmtl').addEventListener('click', () => download('scene.mtl', state.mtlOut));
+
+  // ---------------------------------------------------------------- textures
+  const T = { w: 0, h: 0, rgb: null, bmp: null, dec: null };
+  const idrop = $('idrop');
+  idrop.addEventListener('click', () => $('ifile').click());
+  function loadImage(file) {
+    if (!file) return;
+    createImageBitmap(file).then(b => { T.bmp = b; $('iconv').disabled = false; $('istat').textContent = file.name + ' (' + b.width + '\u00d7' + b.height + ')'; }, () => msg($('imsg'), 'err', 'Could not read that image.'));
+  }
+  $('ifile').addEventListener('change', e => loadImage(e.target.files[0]));
+  ['dragenter', 'dragover'].forEach(ev => idrop.addEventListener(ev, e => { e.preventDefault(); idrop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(ev => idrop.addEventListener(ev, e => { e.preventDefault(); idrop.classList.remove('over'); }));
+  idrop.addEventListener('drop', e => loadImage(e.dataTransfer.files[0]));
+  $('isize').addEventListener('input', () => $('isv').textContent = $('isize').value);
+  function drawRGB(canvas, rgb, w, h) {
+    canvas.width = w; canvas.height = h; const ctx = canvas.getContext('2d'); const id = ctx.createImageData(w, h);
+    for (let i = 0; i < w * h; i++) { id.data[i * 4] = rgb[i * 3]; id.data[i * 4 + 1] = rgb[i * 3 + 1]; id.data[i * 4 + 2] = rgb[i * 3 + 2]; id.data[i * 4 + 3] = 255; }
+    ctx.putImageData(id, 0, 0); const k = Math.max(1, Math.floor(128 / Math.max(w, h))); canvas.style.width = (w * k) + 'px'; canvas.style.height = (h * k) + 'px';
+  }
+  $('iconv').addEventListener('click', () => {
+    clearMsg($('imsg')); $('iout').value = ''; $('icopy').disabled = true;
+    try {
+      const N = +$('isize').value, b = T.bmp; let w = N, h = N;
+      if ($('ikeep').checked) { const s = Math.min(N / b.width, N / b.height); w = Math.max(1, Math.round(b.width * s)); h = Math.max(1, Math.round(b.height * s)); }
+      const c = document.createElement('canvas'); c.width = w; c.height = h; const ctx = c.getContext('2d');
+      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(b, 0, 0, w, h);
+      const d = ctx.getImageData(0, 0, w, h).data, rgb = new Uint8Array(w * h * 3);
+      for (let i = 0; i < w * h; i++) { const a = d[i * 4 + 3] / 255; rgb[i * 3] = d[i * 4] * a + 255 * (1 - a); rgb[i * 3 + 1] = d[i * 4 + 1] * a + 255 * (1 - a); rgb[i * 3 + 2] = d[i * 4 + 2] * a + 255 * (1 - a); }
+      const str = SBL.encodeTexture(rgb, w, h); $('iout').value = str; $('icopy').disabled = false;
+      $('iostat').innerHTML = '<b>' + str.length.toLocaleString() + '</b> characters, ' + w + '\u00d7' + h;
+      const dec = SBL.decodeTexture(str); drawRGB($('icv1'), dec.rgb, dec.w, dec.h);
+      msg($('imsg'), 'ok', 'Done. Copy the string into the project\u2019s IMPORT TEXTURE prompt.');
+    } catch (err) { msg($('imsg'), 'err', err.message || String(err)); }
+  });
+  $('icopy').addEventListener('click', () => { const v = $('iout').value; const done = () => { $('icopy').textContent = 'Copied!'; setTimeout(() => $('icopy').textContent = 'Copy string', 1200); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(v).then(done, () => { $('iout').select(); document.execCommand('copy'); done(); }); else { $('iout').select(); document.execCommand('copy'); done(); } });
+  $('idec').addEventListener('click', () => {
+    clearMsg($('idmsg')); $('idpng').disabled = true;
+    try {
+      const d = SBL.decodeTexture($('iin').value); T.dec = d; drawRGB($('icv2'), d.rgb, d.w, d.h);
+      $('idstat').textContent = d.w + '\u00d7' + d.h + ' pixels'; $('idpng').disabled = false; msg($('idmsg'), 'ok', 'Decoded successfully.');
+    } catch (err) { msg($('idmsg'), 'err', err.message || String(err)); }
+  });
+  $('idpng').addEventListener('click', () => {
+    const c = document.createElement('canvas'); c.width = T.dec.w; c.height = T.dec.h; drawRGB(c, T.dec.rgb, T.dec.w, T.dec.h);
+    c.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'texture.png'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); });
+  });
+})();
+</script>
+<script type="text/plain" id="rcore-src">
+/* Scratch Blender web renderer core.
+ * Path tracer that mirrors the Scratch project's look (same camera, sun, sky, fog, materials,
+ * textures, tonemapping) but runs natively in the browser, so Full HD is practical.
+ * Protocol (worker messages): {t:'init', job, opts} -> {t:'ready'}
+ *                             {t:'rows', id, y0, y1, seed, spp} -> {t:'rows', id, y0, y1, buf}
+ */
+var RCORE = (function () {
+'use strict';
+var S = null;
+var R0 = 1, R1 = 2, R2 = 3, R3 = 4;
+function seedRng(s) {
+  function sm() { s = (s + 0x9e3779b9) | 0; var z = s; z = Math.imul(z ^ (z >>> 16), 0x85ebca6b); z = Math.imul(z ^ (z >>> 13), 0xc2b2ae35); return (z ^ (z >>> 16)) >>> 0; }
+  R0 = sm(); R1 = sm(); R2 = sm(); R3 = sm();
+  for (var i = 0; i < 12; i++) rnd();
+}
+function rnd() {                       // sfc32
+  var a = R0 >>> 0, b = R1 >>> 0, c = R2 >>> 0, d = R3 >>> 0;
+  var t = (a + b) | 0; a = b ^ (b >>> 9); b = (c + (c << 3)) | 0; c = (c << 21) | (c >>> 11); d = (d + 1) | 0; t = (t + d) | 0; c = (c + t) | 0;
+  R0 = a; R1 = b; R2 = c; R3 = d; return (t >>> 0) / 4294967296;
+}
+var PI = Math.PI, EPS = 1e-4, OFF = 0.003;
+
+// ------------------------------------------------------------------ scene preparation
+function prepare(job, opts) {
+  var s = S = {}; var rad = PI / 180;
+  s.W = opts.W; s.H = opts.H; s.maxDepth = opts.maxDepth;
+  s.scale = opts.fit === 'crop' ? opts.W / 320 : opts.H / 240;
+  var c = job.cam, w = job.world;
+  var sa = Math.sin(c.az * rad), ca = Math.cos(c.az * rad), se = Math.sin(c.el * rad), ce = Math.cos(c.el * rad);
+  s.FW = [-ce * ca, -ce * sa, -se]; s.RG = [-sa, ca, 0]; s.UP = [-ca * se, -sa * se, ce];
+  s.CP = [c.tx - s.FW[0] * c.d, c.ty - s.FW[1] * c.d, c.tz - s.FW[2] * c.d];
+  s.focal = c.focal; s.apert = c.apert; s.cd = c.d;
+  s.sunstr = w.sunstr; s.skystr = w.skystr; s.fogd = w.fogd; s.sc = w.sc; s.sh = w.sh; s.sz = w.sz;
+  var LX = Math.cos(w.sunel * rad) * Math.cos(w.sunaz * rad), LY = Math.cos(w.sunel * rad) * Math.sin(w.sunaz * rad), LZ = Math.sin(w.sunel * rad);
+  s.L = [LX, LY, LZ]; var t1 = Math.sqrt(LX * LX + LY * LY);
+  s.SB1 = t1 > 0.001 ? [-LY / t1, LX / t1, 0] : [1, 0, 0];
+  s.SB2 = [LY * s.SB1[2] - LZ * s.SB1[1], LZ * s.SB1[0] - LX * s.SB1[2], LX * s.SB1[1] - LY * s.SB1[0]];
+  s.sunT = Math.tan(w.sunr * rad); s.cosDisc = Math.cos(1.1 * rad);
+  s.floor = job.floor; s.tex = job.textures;
+  // objects
+  var O = s.O = [], boxes = s.boxes = [], emit = s.emitters = [];
+  var tv0 = [], te1 = [], te2 = [], tn = [], tobj = [], tcull = [], tgn = [];
+  job.objs.forEach(function (o, k) {
+    var co = Math.cos(o.yaw * rad), si = Math.sin(o.yaw * rad);
+    var ob = { k: k, px: o.pos[0], py: o.pos[1], pz: o.pos[2], hx: o.half[0], hy: o.half[1], hz: o.half[2], co: co, si: si,
+      col: o.color, rough: o.rough, metal: o.metal, emit: o.emit, tex: o.tex | 0, cull: o.cull ? 1 : 0,
+      uvmode: o.uvmode | 0, uvs: o.uvscale, uvx: o.uvx, uvy: o.uvy, mesh: !!o.mesh };
+    O.push(ob);
+    if (!o.mesh) { boxes.push(ob); if (o.emit > 0) emit.push(ob); return; }
+    var V = o.mesh.verts, F = o.mesh.tris, nv = V.length;
+    var P = new Float64Array(nv * 3), N = new Float64Array(nv * 3);
+    for (var i = 0; i < nv; i++) {
+      var lx = V[i][0] * ob.hx, ly = V[i][1] * ob.hy, lz = V[i][2] * ob.hz;
+      P[i * 3] = ob.px + lx * co - ly * si; P[i * 3 + 1] = ob.py + lx * si + ly * co; P[i * 3 + 2] = ob.pz + lz;
+    }
+    var fn = [];
+    for (var f = 0; f < F.length; f++) {
+      var a = F[f][0], b = F[f][1], cc = F[f][2];
+      var e1x = P[b * 3] - P[a * 3], e1y = P[b * 3 + 1] - P[a * 3 + 1], e1z = P[b * 3 + 2] - P[a * 3 + 2];
+      var e2x = P[cc * 3] - P[a * 3], e2y = P[cc * 3 + 1] - P[a * 3 + 1], e2z = P[cc * 3 + 2] - P[a * 3 + 2];
+      var nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
+      fn.push([nx, ny, nz]);
+      for (var q = 0; q < 3; q++) { var vi = F[f][q]; N[vi * 3] += nx; N[vi * 3 + 1] += ny; N[vi * 3 + 2] += nz; }   // area weighted
+    }
+    for (i = 0; i < nv; i++) { var l = hyp3(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]) || 1; N[i * 3] /= l; N[i * 3 + 1] /= l; N[i * 3 + 2] /= l; }
+    for (f = 0; f < F.length; f++) {
+      var a2 = F[f][0], b2 = F[f][1], c2 = F[f][2];
+      tv0.push(P[a2 * 3], P[a2 * 3 + 1], P[a2 * 3 + 2]);
+      te1.push(P[b2 * 3] - P[a2 * 3], P[b2 * 3 + 1] - P[a2 * 3 + 1], P[b2 * 3 + 2] - P[a2 * 3 + 2]);
+      te2.push(P[c2 * 3] - P[a2 * 3], P[c2 * 3 + 1] - P[a2 * 3 + 1], P[c2 * 3 + 2] - P[a2 * 3 + 2]);
+      tn.push(N[a2 * 3], N[a2 * 3 + 1], N[a2 * 3 + 2], N[b2 * 3], N[b2 * 3 + 1], N[b2 * 3 + 2], N[c2 * 3], N[c2 * 3 + 1], N[c2 * 3 + 2]);
+      var g = fn[f], gl = hyp3(g[0], g[1], g[2]) || 1; tgn.push(g[0] / gl, g[1] / gl, g[2] / gl);
+      tobj.push(k); tcull.push(ob.cull);
+    }
+  });
+  s.nTri = tobj.length;
+  s.tv0 = Float64Array.from(tv0); s.te1 = Float64Array.from(te1); s.te2 = Float64Array.from(te2);
+  s.tn = Float32Array.from(tn); s.tgn = Float32Array.from(tgn); s.tobj = Int32Array.from(tobj); s.tcull = Uint8Array.from(tcull);
+  buildBVH(s);
+  s.meshEmit = O.some(function (o) { return o.mesh && o.emit > 0; });
+}
+
+function buildBVH(s) {
+  var n = s.nTri, v0 = s.tv0, e1 = s.te1, e2 = s.te2;
+  var bmin = new Float64Array(n * 3), bmax = new Float64Array(n * 3), cen = new Float64Array(n * 3);
+  for (var i = 0; i < n; i++) for (var k = 0; k < 3; k++) {
+    var a = v0[i * 3 + k], b = a + e1[i * 3 + k], c = a + e2[i * 3 + k];
+    bmin[i * 3 + k] = Math.min(a, b, c); bmax[i * 3 + k] = Math.max(a, b, c); cen[i * 3 + k] = (bmin[i * 3 + k] + bmax[i * 3 + k]) / 2;
+  }
+  var idx = new Int32Array(n); for (i = 0; i < n; i++) idx[i] = i;
+  var nb = [], nl = [], nr = [], ns = [], nc = [];     // node bounds(6), left, right, start, count
+  function build(lo, hi) {
+    var id = nb.length / 6; nb.push(0, 0, 0, 0, 0, 0); nl.push(-1); nr.push(-1); ns.push(0); nc.push(0);
+    var mn = [1e30, 1e30, 1e30], mx = [-1e30, -1e30, -1e30], cmn = [1e30, 1e30, 1e30], cmx = [-1e30, -1e30, -1e30];
+    for (var q = lo; q < hi; q++) { var t = idx[q]; for (var k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], bmin[t * 3 + k]); mx[k] = Math.max(mx[k], bmax[t * 3 + k]); cmn[k] = Math.min(cmn[k], cen[t * 3 + k]); cmx[k] = Math.max(cmx[k], cen[t * 3 + k]); } }
+    for (var k2 = 0; k2 < 3; k2++) { nb[id * 6 + k2] = mn[k2]; nb[id * 6 + 3 + k2] = mx[k2]; }
+    var cnt = hi - lo;
+    if (cnt <= 4) { ns[id] = lo; nc[id] = cnt; return id; }
+    var ax = 0, ext = cmx[0] - cmn[0]; if (cmx[1] - cmn[1] > ext) { ax = 1; ext = cmx[1] - cmn[1]; } if (cmx[2] - cmn[2] > ext) { ax = 2; ext = cmx[2] - cmn[2]; }
+    if (ext < 1e-12) { ns[id] = lo; nc[id] = cnt; return id; }
+    var sub = Array.prototype.slice.call(idx, lo, hi).sort(function (p, q2) { return cen[p * 3 + ax] - cen[q2 * 3 + ax]; });
+    for (var z = 0; z < sub.length; z++) idx[lo + z] = sub[z];
+    var mid = (lo + hi) >> 1;
+    var L = build(lo, mid), Rr = build(mid, hi); nl[id] = L; nr[id] = Rr; return id;
+  }
+  if (n > 0) build(0, n);
+  s.bb = Float64Array.from(nb); s.bl = Int32Array.from(nl); s.br = Int32Array.from(nr); s.bs = Int32Array.from(ns); s.bc = Int32Array.from(nc); s.bidx = idx;
+}
+
+// ------------------------------------------------------------------ intersection
+var H = { t: 0, kind: 0, obj: 0, ax: 0, sg: 0, lx: 0, ly: 0, lz: 0, tri: 0, u: 0, v: 0 };
+var stack = new Int32Array(96);
+function intersect(ox, oy, oz, dx, dy, dz, tmax, any) {
+  var s = S; H.t = tmax; H.kind = 0;
+  if (dz < -1e-6) { var tf = -oz / dz; if (tf > EPS && tf < H.t) { H.t = tf; H.kind = 1; if (any) return true; } }
+  var boxes = s.boxes;
+  for (var bi = 0; bi < boxes.length; bi++) {
+    var b = boxes[bi], rx = ox - b.px, ry = oy - b.py;
+    var lx = rx * b.co + ry * b.si, ly = -rx * b.si + ry * b.co, lz = oz - b.pz;
+    var ldx = dx * b.co + dy * b.si, ldy = -dx * b.si + dy * b.co, ldz = dz;
+    var tn = -1e30, tfar = 1e30, ax = 0, sg = 1;
+    for (var a = 0; a < 3; a++) {
+      var o = a === 0 ? lx : a === 1 ? ly : lz, d = a === 0 ? ldx : a === 1 ? ldy : ldz, h = a === 0 ? b.hx : a === 1 ? b.hy : b.hz;
+      if (Math.abs(d) < 1e-12) { if (o < -h || o > h) { tn = 1e30; break; } continue; }
+      var i1 = (-h - o) / d, i2 = (h - o) / d, sgn = 1;
+      if (i1 > i2) { var tt = i1; i1 = i2; i2 = tt; sgn = -1; }   // entering through the +side when ray goes negative
+      if (i1 > tn) { tn = i1; ax = a; sg = d > 0 ? -1 : 1; }
+      if (i2 < tfar) tfar = i2;
+      if (tn > tfar) break;
+    }
+    if (tn <= tfar && tn > EPS && tn < H.t) {
+      H.t = tn; H.kind = 2; H.obj = b.k; H.ax = ax; H.sg = sg; H.lx = lx + ldx * tn; H.ly = ly + ldy * tn; H.lz = lz + ldz * tn;
+      if (any) return true;
+    }
+  }
+  if (s.nTri > 0) {
+    var idx = dx === 0 ? 1e30 : 1 / dx, idy = dy === 0 ? 1e30 : 1 / dy, idz = dz === 0 ? 1e30 : 1 / dz;
+    var bb = s.bb, bl = s.bl, br = s.br, bs = s.bs, bc = s.bc, bidx = s.bidx;
+    var v0 = s.tv0, e1 = s.te1, e2 = s.te2, tc = s.tcull;
+    var sp = 0; stack[sp++] = 0;
+    while (sp > 0) {
+      var nd = stack[--sp], q = nd * 6;
+      var t1 = (bb[q] - ox) * idx, t2 = (bb[q + 3] - ox) * idx, tmn = Math.min(t1, t2), tmx = Math.max(t1, t2);
+      t1 = (bb[q + 1] - oy) * idy; t2 = (bb[q + 4] - oy) * idy; tmn = Math.max(tmn, Math.min(t1, t2)); tmx = Math.min(tmx, Math.max(t1, t2));
+      t1 = (bb[q + 2] - oz) * idz; t2 = (bb[q + 5] - oz) * idz; tmn = Math.max(tmn, Math.min(t1, t2)); tmx = Math.min(tmx, Math.max(t1, t2));
+      if (tmx < tmn || tmx < EPS || tmn > H.t) continue;
+      if (bl[nd] < 0) {
+        for (var j = bs[nd], je = bs[nd] + bc[nd]; j < je; j++) {
+          var ti = bidx[j], p = ti * 3;
+          var e2x = e2[p], e2y = e2[p + 1], e2z = e2[p + 2];
+          var px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x;
+          var e1x = e1[p], e1y = e1[p + 1], e1z = e1[p + 2];
+          var det = e1x * px + e1y * py + e1z * pz;
+          if (det > -1e-12 && det < 1e-12) continue;
+          if (tc[ti] && det < 0) continue;                     // back-face culling (closed meshes), same sign convention as the project
+          var inv = 1 / det, sx = ox - v0[p], sy = oy - v0[p + 1], sz = oz - v0[p + 2];
+          var u = (sx * px + sy * py + sz * pz) * inv; if (u < 0 || u > 1) continue;
+          var qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x;
+          var v = (dx * qx + dy * qy + dz * qz) * inv; if (v < 0 || u + v > 1) continue;
+          var t = (e2x * qx + e2y * qy + e2z * qz) * inv;
+          if (t > EPS && t < H.t) { H.t = t; H.kind = 3; H.tri = ti; H.u = u; H.v = v; if (any) return true; }
+        }
+      } else { stack[sp++] = bl[nd]; stack[sp++] = br[nd]; }
+    }
+  }
+  return H.kind !== 0;
+}
+
+// ------------------------------------------------------------------ sky, materials
+var skr = 0, skg = 0, skb = 0;
+function skyEval(dx, dy, dz, disc) {
+  var s = S, h = dz < 0 ? 0 : dz, w = Math.sqrt(h);
+  skr = (s.sh[0] + (s.sz[0] - s.sh[0]) * w) * s.skystr; skg = (s.sh[1] + (s.sz[1] - s.sh[1]) * w) * s.skystr; skb = (s.sh[2] + (s.sz[2] - s.sh[2]) * w) * s.skystr;
+  if (s.sunstr > 0) {
+    var c = dx * s.L[0] + dy * s.L[1] + dz * s.L[2], g = s.sunstr * 0.035 * Math.exp((c - 1) * 14);
+    skr += s.sc[0] * g; skg += s.sc[1] * g; skb += s.sc[2] * g;
+    if (disc && c > s.cosDisc) { g = s.sunstr * 40; skr += s.sc[0] * g; skg += s.sc[1] * g; skb += s.sc[2] * g; }
+  }
+}
+var mr = 0, mg = 0, mb = 0, mrough = 0.5, mmetal = 0, memit = 0;
+var hpx = 0, hpy = 0, hpz = 0, hnx = 0, hny = 0, hnz = 1, gnx = 0, gny = 0, gnz = 1, hobj = -1;
+function frac(x) { return x - Math.floor(x); }
+function texLookup(t, u, v) {
+  var w = t.w, h = t.h, fx = u * w - 0.5, fy = v * h - 0.5, i0 = Math.floor(fx), j0 = Math.floor(fy), fu = fx - i0, fv = fy - j0;
+  var i1 = (((i0 + 1) % w) + w) % w, j1 = (((j0 + 1) % h) + h) % h; i0 = ((i0 % w) + w) % w; j0 = ((j0 % h) + h) % h;
+  var p1 = (j0 * w + i0) * 3, p2 = (j0 * w + i1) * 3, p3 = (j1 * w + i0) * 3, p4 = (j1 * w + i1) * 3, d = t.lin;
+  var w1 = (1 - fu) * (1 - fv), w2 = fu * (1 - fv), w3 = (1 - fu) * fv, w4 = fu * fv;
+  tkr = d[p1] * w1 + d[p2] * w2 + d[p3] * w3 + d[p4] * w4; tkg = d[p1 + 1] * w1 + d[p2 + 1] * w2 + d[p3 + 1] * w3 + d[p4 + 1] * w4; tkb = d[p1 + 2] * w1 + d[p2 + 2] * w2 + d[p3 + 2] * w3 + d[p4 + 2] * w4;
+}
+var tkr = 0, tkg = 0, tkb = 0;
+function material() {
+  var s = S;
+  if (H.kind === 1) {
+    var hh = 1; if (s.floor.tex === 1) hh = 1 - 0.42 * ((((Math.floor(hpx) + Math.floor(hpy)) % 2) + 2) % 2);
+    mr = s.floor.color[0] * hh; mg = s.floor.color[1] * hh; mb = s.floor.color[2] * hh; mrough = s.floor.rough; mmetal = 0; memit = 0; return;
+  }
+  var o = s.O[hobj]; mr = o.col[0]; mg = o.col[1]; mb = o.col[2]; mrough = o.rough; mmetal = o.metal; memit = o.emit;
+  var ck = o.tex, hh2 = 1, lx = H.lx, ly = H.ly, lz = H.lz;
+  if (ck === 1) hh2 = 1 - 0.6 * ((((Math.floor(lx * 2) + Math.floor(ly * 2) + Math.floor(lz * 2)) % 2) + 2) % 2);
+  if (ck === 2) hh2 = 1 - 0.55 * ((((Math.floor((lx + ly + lz) * 3)) % 2) + 2) % 2);
+  if (ck === 3) { var a = (Math.floor(lx * 6) * 127.1 + Math.floor(ly * 6) * 311.7 + Math.floor(lz * 6) * 74.7) * PI / 180, q = Math.sin(a) * 43758.5453; hh2 = 0.5 + 0.5 * (q - Math.floor(q)); }
+  if (ck >= 4) {
+    var t = s.tex[ck - 4];
+    if (t && t.w > 0) {
+      var zlx = lx / o.hx, zly = ly / o.hy, zlz = lz / o.hz, mode = o.uvmode, U = (zlx + 1) / 2, V = (zly + 1) / 2;
+      if (mode === 0) {
+        var zax;
+        if (H.kind === 2) zax = H.ax + 1;
+        else {
+          var n1 = Math.abs(hnx * o.co + hny * o.si), n2 = Math.abs(hny * o.co - hnx * o.si), n3 = Math.abs(hnz);
+          zax = 1; if (n2 > n1 && !(n2 < n3)) zax = 2; if (n3 > n1 && n3 > n2) zax = 3;
+        }
+        if (zax === 1) { U = (zly + 1) / 2; V = (zlz + 1) / 2; } else if (zax === 2) { U = (zlz + 1) / 2; V = (zlx + 1) / 2; } else { U = (zlx + 1) / 2; V = (zly + 1) / 2; }
+      }
+      if (mode >= 2) {
+        U = 0.5 + Math.atan2(zly, zlx) * 180 / PI / 360;
+        if (mode === 2) { var rl = Math.sqrt(zlx * zlx + zly * zly + zlz * zlz) + 1e-7, cz = Math.max(-1, Math.min(1, zlz / rl)); V = Math.acos(cz) * 180 / PI / 180; }
+        else V = (zlz + 1) / 2;
+      }
+      U = U * o.uvs + o.uvx; V = V * o.uvs + o.uvy; U -= Math.floor(U); V -= Math.floor(V);
+      texLookup(t, U, V); mr *= tkr; mg *= tkg; mb *= tkb;
+    }
+  }
+  mr *= hh2; mg *= hh2; mb *= hh2;
+}
+
+// ------------------------------------------------------------------ light transport
+var Lr = 0, Lg = 0, Lb = 0, fnx = 0, fny = 0, fnz = 0, fdepth = 0, far_ = 0, fag = 0, fab = 0;
+function hyp3(a, b, c) { return Math.sqrt(a * a + b * b + c * c); }
+function p5(x) { var x2 = x * x; return x2 * x2 * x; }
+function lum(r, g, b) { return 0.2126 * r + 0.7152 * g + 0.0722 * b; }
+function G1(x, k) { return x / (x * (1 - k) + k); }
+
+function trace(ox, oy, oz, dx, dy, dz) {
+  var s = S, thr = 1, thg = 1, thb = 1, lr = 0, lg = 0, lb = 0, lastNear = false, pure = true, firstT = -1;
+  fnx = fny = fnz = 0; fdepth = -1; far_ = fag = fab = 1;
+  for (var depth = 0; depth <= s.maxDepth; depth++) {
+    if (!intersect(ox, oy, oz, dx, dy, dz, 1e30, false)) {
+      skyEval(dx, dy, dz, depth === 0 || (lastNear && pure));
+      var ar = thr * skr, ag = thg * skg, ab = thb * skb;
+      if (depth > 0) { var am = Math.max(ar, ag, ab); if (am > 8) { am = 8 / am; ar *= am; ag *= am; ab *= am; } }
+      lr += ar; lg += ag; lb += ab; break;
+    }
+    var plr = lr, plg = lg, plb = lb;
+    var t = H.t; if (depth === 0) firstT = t;
+    hpx = ox + dx * t; hpy = oy + dy * t; hpz = oz + dz * t;
+    if (H.kind === 1) { hobj = -1; hnx = 0; hny = 0; hnz = 1; gnx = 0; gny = 0; gnz = 1; }
+    else if (H.kind === 2) {
+      var b = s.O[H.obj]; hobj = H.obj; var a = H.ax, sgn = H.sg, lx = a === 0 ? sgn : 0, ly = a === 1 ? sgn : 0;
+      hnx = lx * b.co - ly * b.si; hny = lx * b.si + ly * b.co; hnz = a === 2 ? sgn : 0; gnx = hnx; gny = hny; gnz = hnz;
+    } else {
+      var ti = H.tri, p = ti * 9, u = H.u, v = H.v, w0 = 1 - u - v; hobj = s.tobj[ti];
+      hnx = s.tn[p] * w0 + s.tn[p + 3] * u + s.tn[p + 6] * v; hny = s.tn[p + 1] * w0 + s.tn[p + 4] * u + s.tn[p + 7] * v; hnz = s.tn[p + 2] * w0 + s.tn[p + 5] * u + s.tn[p + 8] * v;
+      var nl = hyp3(hnx, hny, hnz) || 1; hnx /= nl; hny /= nl; hnz /= nl;
+      gnx = s.tgn[ti * 3]; gny = s.tgn[ti * 3 + 1]; gnz = s.tgn[ti * 3 + 2];
+      var ob = s.O[hobj], rx = hpx - ob.px, ry = hpy - ob.py; H.lx = rx * ob.co + ry * ob.si; H.ly = -rx * ob.si + ry * ob.co; H.lz = hpz - ob.pz;
+    }
+    // face the ray
+    if (hnx * dx + hny * dy + hnz * dz > 0) { hnx = -hnx; hny = -hny; hnz = -hnz; }
+    if (gnx * dx + gny * dy + gnz * dz > 0) { gnx = -gnx; gny = -gny; gnz = -gnz; }
+    material();
+    if (depth === 0) { fnx = hnx; fny = hny; fnz = hnz; fdepth = t; far_ = mr; fag = mg; fab = mb; }
+    var isMeshObj = hobj >= 0 && s.O[hobj].mesh;
+    if (memit > 0 && (depth === 0 || lastNear || isMeshObj)) { lr += thr * mr * memit; lg += thg * mg * memit; lb += thb * mb * memit; }
+    var R = Math.max(0.03, mrough), M = mmetal;
+    var vx = -dx, vy = -dy, vz = -dz;
+    var ndv = hnx * vx + hny * vy + hnz * vz; if (ndv < 1e-4) ndv = 1e-4;
+    var a2 = (R * R * R * R), kd = (R + 1) * (R + 1) / 8;
+    var f0r = 0.04 * (1 - M) + mr * M, f0g = 0.04 * (1 - M) + mg * M, f0b = 0.04 * (1 - M) + mb * M;
+    var fw = p5(1 - ndv) * (1 - 0.85 * R), fdd = 0.04 + 0.96 * fw, dfk = (1 - M) * (1 - fdd) / PI;
+    var dr = mr * dfk, dg = mg * dfk, db = mb * dfk;
+    var sox = hpx + gnx * OFF, soy = hpy + gny * OFF, soz = hpz + gnz * OFF;
+    // ---- sun (next event estimation)
+    if (s.sunstr > 0) {
+      var rr = Math.sqrt(rnd()), an = 2 * PI * rnd(), cu = Math.cos(an) * rr * s.sunT, cv = Math.sin(an) * rr * s.sunT;
+      var sx = s.L[0] + s.SB1[0] * cu + s.SB2[0] * cv, sy = s.L[1] + s.SB1[1] * cu + s.SB2[1] * cv, sz = s.L[2] + s.SB1[2] * cu + s.SB2[2] * cv;
+      var sl = hyp3(sx, sy, sz); sx /= sl; sy /= sl; sz /= sl;
+      var ndl = hnx * sx + hny * sy + hnz * sz;
+      if (ndl > 0 && gnx * sx + gny * sy + gnz * sz > 0 && !intersect(sox, soy, soz, sx, sy, sz, 1e30, true)) {
+        var Er = s.sunstr * s.sc[0], Eg = s.sunstr * s.sc[1], Eb = s.sunstr * s.sc[2];
+        lr += thr * dr * Er * ndl; lg += thg * dg * Eg * ndl; lb += thb * db * Eb * ndl;
+        if (R >= 0.12) {
+          var hx = vx + sx, hy = vy + sy, hz = vz + sz, hl = hyp3(hx, hy, hz); hx /= hl; hy /= hl; hz /= hl;
+          var ndh = Math.max(0, hnx * hx + hny * hy + hnz * hz), vdh = Math.max(0, vx * hx + vy * hy + vz * hz);
+          var dd = ndh * ndh * (a2 - 1) + 1, D = a2 / (PI * dd * dd), G = G1(ndv, kd) * G1(ndl, kd), fr5 = p5(1 - vdh);
+          var sp = Math.min(60, D * G / (4 * ndv));
+          lr += thr * (f0r + (1 - f0r) * fr5) * sp * Er; lg += thg * (f0g + (1 - f0g) * fr5) * sp * Eg; lb += thb * (f0b + (1 - f0b) * fr5) * sp * Eb;
+        }
+      }
+    }
+    // ---- box emitters (next event estimation, area sampled over the faces that face the point)
+    var em = s.emitters, ne = em.length;
+    if (ne > 0) {
+      var e = em[Math.min(ne - 1, (rnd() * ne) | 0)];
+      if (e.k !== hobj) {
+        var rx2 = hpx - e.px, ry2 = hpy - e.py, plx = rx2 * e.co + ry2 * e.si, ply = -rx2 * e.si + ry2 * e.co, plz = hpz - e.pz;
+        var hh3 = [e.hx, e.hy, e.hz], pl = [plx, ply, plz], aw = [0, 0, 0, 0, 0, 0], tot = 0;
+        for (var ax = 0; ax < 3; ax++) { var A = 4 * hh3[(ax + 1) % 3] * hh3[(ax + 2) % 3]; if (pl[ax] > hh3[ax]) { aw[ax * 2] = A; tot += A; } if (pl[ax] < -hh3[ax]) { aw[ax * 2 + 1] = A; tot += A; } }
+        if (tot > 0) {
+          var pick = rnd() * tot, face = 0; for (; face < 5; face++) { if (pick < aw[face]) break; pick -= aw[face]; if (aw[face] === 0 && pick < 0) pick = 0; }
+          while (aw[face] === 0 && face < 5) face++;
+          var fa = face >> 1, fs = (face & 1) ? -1 : 1, q = [0, 0, 0]; q[fa] = fs * hh3[fa]; q[(fa + 1) % 3] = (rnd() * 2 - 1) * hh3[(fa + 1) % 3]; q[(fa + 2) % 3] = (rnd() * 2 - 1) * hh3[(fa + 2) % 3];
+          var tx = e.px + q[0] * e.co - q[1] * e.si, ty = e.py + q[0] * e.si + q[1] * e.co, tz = e.pz + q[2];
+          var nlx = fa === 0 ? fs : 0, nly = fa === 1 ? fs : 0, nlz = fa === 2 ? fs : 0, nwx = nlx * e.co - nly * e.si, nwy = nlx * e.si + nly * e.co, nwz = nlz;
+          var ex = tx - hpx, ey = ty - hpy, ez = tz - hpz, d2 = ex * ex + ey * ey + ez * ez, dl = Math.sqrt(d2); ex /= dl; ey /= dl; ez /= dl;
+          var cl = -(nwx * ex + nwy * ey + nwz * ez), ndl2 = hnx * ex + hny * ey + hnz * ez;
+          if (cl > 1e-4 && ndl2 > 1e-4 && d2 > 1e-6 && gnx * ex + gny * ey + gnz * ez > 0 && !intersect(sox, soy, soz, ex, ey, ez, dl - 0.01, true)) {
+            var geo = cl * tot * ne / d2;                                   // area / pdf compensation, emitter chosen with prob 1/ne
+            var Lr2 = e.col[0] * e.emit, Lg2 = e.col[1] * e.emit, Lb2 = e.col[2] * e.emit;
+            lr += thr * dr * Lr2 * ndl2 * geo; lg += thg * dg * Lg2 * ndl2 * geo; lb += thb * db * Lb2 * ndl2 * geo;
+            if (R >= 0.12) {
+              var hx2 = vx + ex, hy2 = vy + ey, hz2 = vz + ez, hl2 = hyp3(hx2, hy2, hz2); hx2 /= hl2; hy2 /= hl2; hz2 /= hl2;
+              var ndh2 = Math.max(0, hnx * hx2 + hny * hy2 + hnz * hz2), vdh2 = Math.max(0, vx * hx2 + vy * hy2 + vz * hz2);
+              var dd2 = ndh2 * ndh2 * (a2 - 1) + 1, D2 = a2 / (PI * dd2 * dd2), G2 = G1(ndv, kd) * G1(ndl2, kd), f5 = p5(1 - vdh2), sp2 = Math.min(60, D2 * G2 / (4 * ndv));
+              lr += thr * (f0r + (1 - f0r) * f5) * sp2 * Lr2 * geo; lg += thg * (f0g + (1 - f0g) * f5) * sp2 * Lg2 * geo; lb += thb * (f0b + (1 - f0b) * f5) * sp2 * Lb2 * geo;
+            }
+          }
+        }
+      }
+    }
+    if (depth > 0) {   // tame caustic fireflies: clamp what a secondary bounce may add
+      var dm = Math.max(lr - plr, lg - plg, lb - plb);
+      if (dm > 8) { var cs = 8 / dm; lr = plr + (lr - plr) * cs; lg = plg + (lg - plg) * cs; lb = plb + (lb - plb) * cs; }
+    }
+    if (depth === s.maxDepth) break;
+    // ---- continuation: pick the specular or the diffuse lobe
+    var fl = lum(f0r, f0g, f0b) + (1 - lum(f0r, f0g, f0b)) * p5(1 - ndv);
+    var wd = (1 - fl) * lum(mr, mg, mb) * (1 - M), ps = fl / (fl + wd + 1e-9); if (ps < 0.05) ps = 0.05; if (ps > 0.95) ps = 0.95; if (M >= 0.999) ps = 1;
+    var nx, ny, nz;
+    if (rnd() < ps) {
+      var al = R * R, u1 = rnd(), u2 = rnd(), cth = Math.sqrt((1 - u1) / (1 + (al * al - 1) * u1)), sth = Math.sqrt(Math.max(0, 1 - cth * cth)), ph = 2 * PI * u2;
+      // tangent frame around the shading normal
+      var tx0, ty0, tz0; if (Math.abs(hnx) < 0.9) { tx0 = 0; ty0 = -hnz; tz0 = hny; } else { tx0 = hnz; ty0 = 0; tz0 = -hnx; }
+      var tl = hyp3(tx0, ty0, tz0); tx0 /= tl; ty0 /= tl; tz0 /= tl;
+      var bx0 = hny * tz0 - hnz * ty0, by0 = hnz * tx0 - hnx * tz0, bz0 = hnx * ty0 - hny * tx0;
+      var hx3 = tx0 * sth * Math.cos(ph) + bx0 * sth * Math.sin(ph) + hnx * cth, hy3 = ty0 * sth * Math.cos(ph) + by0 * sth * Math.sin(ph) + hny * cth, hz3 = tz0 * sth * Math.cos(ph) + bz0 * sth * Math.sin(ph) + hnz * cth;
+      var vh = vx * hx3 + vy * hy3 + vz * hz3; if (vh <= 0) break;
+      nx = 2 * vh * hx3 - vx; ny = 2 * vh * hy3 - vy; nz = 2 * vh * hz3 - vz;
+      var ndl3 = hnx * nx + hny * ny + hnz * nz; if (ndl3 <= 0 || gnx * nx + gny * ny + gnz * nz <= 0) break;
+      var ks = al / 2, Gs = G1(ndv, ks) * G1(ndl3, ks), wgt = Gs * vh / (ndv * cth) / ps, fr6 = p5(1 - vh);
+      thr *= (f0r + (1 - f0r) * fr6) * wgt; thg *= (f0g + (1 - f0g) * fr6) * wgt; thb *= (f0b + (1 - f0b) * fr6) * wgt;
+      lastNear = R < 0.12; if (!lastNear) pure = false;
+    } else {
+      var r1 = Math.sqrt(rnd()), ph2 = 2 * PI * rnd(), lx3 = r1 * Math.cos(ph2), ly3 = r1 * Math.sin(ph2), lz3 = Math.sqrt(Math.max(0, 1 - r1 * r1));
+      var tx1, ty1, tz1; if (Math.abs(hnx) < 0.9) { tx1 = 0; ty1 = -hnz; tz1 = hny; } else { tx1 = hnz; ty1 = 0; tz1 = -hnx; }
+      var tl2 = hyp3(tx1, ty1, tz1); tx1 /= tl2; ty1 /= tl2; tz1 /= tl2;
+      var bx1 = hny * tz1 - hnz * ty1, by1 = hnz * tx1 - hnx * tz1, bz1 = hnx * ty1 - hny * tx1;
+      nx = tx1 * lx3 + bx1 * ly3 + hnx * lz3; ny = ty1 * lx3 + by1 * ly3 + hny * lz3; nz = tz1 * lx3 + bz1 * ly3 + hnz * lz3;
+      if (gnx * nx + gny * ny + gnz * nz <= 0) break;
+      var wdiff = (1 - fdd) * (1 - M) / (1 - ps);
+      thr *= mr * wdiff; thg *= mg * wdiff; thb *= mb * wdiff; lastNear = false; pure = false;
+    }
+    if (depth >= 2) { var pr = Math.min(0.95, Math.max(thr, thg, thb)); if (rnd() > pr) break; thr /= pr; thg /= pr; thb /= pr; }
+    ox = sox; oy = soy; oz = soz; dx = nx; dy = ny; dz = nz;
+  }
+  // fog on the primary hit, like the project
+  if (firstT > 0 && s.fogd > 0) { var ft = Math.exp(-s.fogd * firstT); lr = lr * ft + s.sh[0] * s.skystr * (1 - ft); lg = lg * ft + s.sh[1] * s.skystr * (1 - ft); lb = lb * ft + s.sh[2] * s.skystr * (1 - ft); }
+  Lr = lr; Lg = lg; Lb = lb;
+}
+
+// ------------------------------------------------------------------ rows
+function renderRows(y0, y1, seed, spp) {
+  var s = S, W = s.W, Hh = s.H, sc = s.scale, FW = s.FW, RG = s.RG, UP = s.UP, CP = s.CP, out = new Float32Array((y1 - y0) * W * 10);
+  seedRng(seed);
+  for (var y = y0; y < y1; y++) for (var x = 0; x < W; x++) {
+    var ar = 0, ag = 0, ab = 0, anx = 0, any_ = 0, anz = 0, ad = 0, aar = 0, aag = 0, aab = 0;
+    for (var k = 0; k < spp; k++) {
+      var jx = rnd() - 0.5, jy = rnd() - 0.5;
+      var t1 = (x + 0.5 + jx - W / 2) / sc, t2 = (Hh / 2 - (y + 0.5 + jy)) / sc;
+      var rdx = FW[0] * s.focal + RG[0] * t1 + UP[0] * t2, rdy = FW[1] * s.focal + RG[1] * t1 + UP[1] * t2, rdz = FW[2] * s.focal + RG[2] * t1 + UP[2] * t2;
+      var ox = CP[0], oy = CP[1], oz = CP[2];
+      if (s.apert > 0) {
+        var dk = s.cd / s.focal, fx = ox + rdx * dk, fy = oy + rdy * dk, fz = oz + rdz * dk;
+        var lr = Math.sqrt(rnd()) * s.apert, la = rnd() * 2 * PI, lx = Math.cos(la) * lr, ly = Math.sin(la) * lr;
+        ox += RG[0] * lx + UP[0] * ly; oy += RG[1] * lx + UP[1] * ly; oz += RG[2] * lx + UP[2] * ly;
+        rdx = fx - ox; rdy = fy - oy; rdz = fz - oz;
+      }
+      var rl = hyp3(rdx, rdy, rdz); rdx /= rl; rdy /= rl; rdz /= rl;
+      trace(ox, oy, oz, rdx, rdy, rdz);
+      var m = Math.max(Lr, Lg, Lb); if (m > 24) { m = 24 / m; Lr *= m; Lg *= m; Lb *= m; }
+      ar += Lr; ag += Lg; ab += Lb; anx += fnx; any_ += fny; anz += fnz; ad += fdepth < 0 ? 1000 : fdepth; aar += far_; aag += fag; aab += fab;
+    }
+    var o2 = ((y - y0) * W + x) * 10;
+    out[o2] = ar; out[o2 + 1] = ag; out[o2 + 2] = ab; out[o2 + 3] = anx; out[o2 + 4] = any_; out[o2 + 5] = anz; out[o2 + 6] = ad; out[o2 + 7] = aar; out[o2 + 8] = aag; out[o2 + 9] = aab;
+  }
+  return out;
+}
+
+return { prepare: prepare, renderRows: renderRows };
+})();
+
+if (typeof self !== 'undefined' && typeof self.postMessage === 'function') {
+  self.onmessage = function (e) {
+    var m = e.data;
+    if (m.t === 'init') { RCORE.prepare(m.job, m.opts); self.postMessage({ t: 'ready' }); }
+    else if (m.t === 'rows') { var buf = RCORE.renderRows(m.y0, m.y1, m.seed, m.spp); self.postMessage({ t: 'rows', id: m.id, y0: m.y0, y1: m.y1, buf: buf }, [buf.buffer]); }
+  };
+}
+
+</script>
+<script>
+/* Scratch Blender web renderer: post-processing (shared by the page and the Node tests). */
+var RPOST = (function () {
+  'use strict';
+  // same curve as the project's render_pixel: exposure -> ACES (Narkowicz) -> clamp
+  function aces(x) { x = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14); return x < 1e-5 ? 1e-5 : x > 1 ? 1 : x; }
+  // acc: Float32Array, 10 floats/pixel sums over n samples ([rgb][normal][depth][albedo]); returns display-linear LDR rgb
+  function buildLDR(acc, rowN, expo, W, H) {
+    var out = new Float32Array(W * H * 3);
+    for (var y = 0; y < H; y++) {
+      var k = rowN[y] > 0 ? expo / rowN[y] : 0;
+      for (var x = 0; x < W; x++) { var i = y * W + x, p = i * 10, q = i * 3; out[q] = aces(acc[p] * k); out[q + 1] = aces(acc[p + 1] * k); out[q + 2] = aces(acc[p + 2] * k); }
+    }
+    return out;
+  }
+  var LUT = null;
+  function lut() { if (LUT) return LUT; LUT = new Uint8Array(4097); for (var i = 0; i <= 4096; i++) LUT[i] = Math.round(Math.pow(i / 4096, 1 / 2.2) * 255); return LUT; }
+  // gamma + 1-level dither -> RGBA bytes (2-level precision LUT keeps this fast at Full HD)
+  function toRGBA(ldr, N, data) {
+    var L = lut(), seed = 1234567;
+    for (var i = 0; i < N; i++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) | 0; var dn = ((seed >>> 8) & 255) / 255 - 0.5;   // +/- half a level
+      for (var c = 0; c < 3; c++) {
+        var v = ldr[i * 3 + c] * 4096 + dn * 16; v = v < 0 ? 0 : v > 4096 ? 4096 : v; data[i * 4 + c] = L[v | 0];
+      }
+      data[i * 4 + 3] = 255;
+    }
+  }
+  // features from the accumulation buffer
+  function features(acc, rowN, W, H) {
+    var N = W * H, nrm = new Float32Array(N * 3), dep = new Float32Array(N), alb = new Float32Array(N * 3);
+    for (var i = 0; i < N; i++) {
+      var p = i * 10, k = rowN[(i / W) | 0] > 0 ? 1 / rowN[(i / W) | 0] : 0; nrm[i * 3] = acc[p + 3] * k; nrm[i * 3 + 1] = acc[p + 4] * k; nrm[i * 3 + 2] = acc[p + 5] * k; dep[i] = acc[p + 6] * k;
+      alb[i * 3] = acc[p + 7] * k; alb[i * 3 + 1] = acc[p + 8] * k; alb[i * 3 + 2] = acc[p + 9] * k;
+    }
+    return { nrm: nrm, dep: dep, alb: alb };
+  }
+  var KH = [1 / 16, 1 / 4, 3 / 8, 1 / 4, 1 / 16];
+  // one edge-avoiding a-trous pass over rows [y0,y1)
+  function atrous(src, dst, F, W, H, step, sigL, y0, y1) {
+    var nrm = F.nrm, dep = F.dep, alb = F.alb;
+    for (var y = y0; y < y1; y++) for (var x = 0; x < W; x++) {
+      var i = y * W + x, cr = src[i * 3], cg = src[i * 3 + 1], cb = src[i * 3 + 2], cl = 0.2126 * cr + 0.7152 * cg + 0.0722 * cb;
+      var nx = nrm[i * 3], ny = nrm[i * 3 + 1], nz = nrm[i * 3 + 2], d0 = dep[i], ar = alb[i * 3], ag = alb[i * 3 + 1], ab = alb[i * 3 + 2];
+      var sr = 0, sg = 0, sb = 0, sw = 0, dtol = 0.05 * d0 + 0.02;
+      for (var dy = -2; dy <= 2; dy++) {
+        var yy = y + dy * step; if (yy < 0 || yy >= H) continue;
+        for (var dx = -2; dx <= 2; dx++) {
+          var xx = x + dx * step; if (xx < 0 || xx >= W) continue;
+          var j = yy * W + xx, w = KH[dy + 2] * KH[dx + 2];
+          if (j !== i) {
+            var dt = nx * nrm[j * 3] + ny * nrm[j * 3 + 1] + nz * nrm[j * 3 + 2]; if (dt <= 0) continue;
+            var wn = dt * dt; wn *= wn; wn *= wn;
+            var wd = 1 - Math.abs(d0 - dep[j]) / dtol; if (wd <= 0) continue;
+            var da = Math.abs(ar - alb[j * 3]) + Math.abs(ag - alb[j * 3 + 1]) + Math.abs(ab - alb[j * 3 + 2]), wa = 1 - da / 0.10; if (wa <= 0) continue;
+            var r2 = src[j * 3], g2 = src[j * 3 + 1], b2 = src[j * 3 + 2], l2 = 0.2126 * r2 + 0.7152 * g2 + 0.0722 * b2;
+            var wl = 1 - Math.abs(cl - l2) / sigL; if (wl <= 0) continue;
+            w *= wn * wd * wa * wl; sr += w * r2; sg += w * g2; sb += w * b2; sw += w;
+          } else { sr += w * cr; sg += w * cg; sb += w * cb; sw += w; }
+        }
+      }
+      dst[i * 3] = sr / sw; dst[i * 3 + 1] = sg / sw; dst[i * 3 + 2] = sb / sw;
+    }
+  }
+  // strength: 0..1 (1 = normal); yieldFn(): optional promise-returning function to keep the page responsive
+  async function denoise(ldr, F, W, H, strength, yieldFn, progress) {
+    var a = Float32Array.from(ldr), b = new Float32Array(ldr.length), steps = [1, 2, 4, 8], sig = 0.28 * strength;
+    for (var it = 0; it < steps.length; it++) {
+      var s = sig * Math.pow(0.62, it);
+      for (var y0 = 0; y0 < H; y0 += 48) {
+        atrous(a, b, F, W, H, steps[it], s, y0, Math.min(H, y0 + 48));
+        if (yieldFn) await yieldFn();
+        if (progress) progress((it + y0 / H) / steps.length);
+      }
+      var t = a; a = b; b = t;
+    }
+    return a;
+  }
+  return { buildLDR: buildLDR, toRGBA: toRGBA, features: features, denoise: denoise, aces: aces };
+})();
+if (typeof module !== 'undefined') module.exports = RPOST;
+
+</script>
+<script>
+(function () {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const RES = { fhd: [1920, 1080], fhd43: [1440, 1080], hd: [1280, 720], prev: [640, 360] };
+  const QUAL = { draft: { spp: 8, depth: 3 }, normal: { spp: 32, depth: 4 }, high: { spp: 96, depth: 5 }, ultra: { spp: 256, depth: 6 } };
+  const MAXPIX = 1920 * 1080;                       // Full HD is the ceiling (no 4K)
+  let run = null, shot = null;                       // run: active render, shot: last finished/stopped image
+
+  const msg = (kind, text) => { const el = $('rmsg'); el.className = 'msg ' + kind; el.textContent = text; };
+  const clr = () => { const el = $('rmsg'); el.className = 'msg'; el.textContent = ''; };
+  const fmt = s => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+  const tick = () => new Promise(r => setTimeout(r, 0));
+
+  // ------------------------------------------------------------------ demo scene
+  function sphere(n) {
+    const verts = [], tris = [], ru = n, rv = n / 2;
+    for (let j = 0; j <= rv; j++) for (let i = 0; i <= ru; i++) { const th = Math.PI * j / rv, ph = 2 * Math.PI * i / ru; verts.push([Math.sin(th) * Math.cos(ph), Math.sin(th) * Math.sin(ph), Math.cos(th)]); }
+    for (let j = 0; j < rv; j++) for (let i = 0; i < ru; i++) { const a = j * (ru + 1) + i, b = a + 1, c = a + ru + 1, d = c + 1; tris.push([a, c, b], [b, c, d]); }
+    return { verts, tris };
+  }
+  function demoJob() {
+    const ob = (pos, half, yaw, color, rough, metal, emit, mesh) => ({ pos, half, yaw, color, rough, metal, emit, tex: 0, cull: mesh ? 1 : 0, uvmode: 0, uvscale: 1, uvx: 0, uvy: 0, mesh: mesh || null });
+    return {
+      cam: { tx: 0, ty: 0, tz: 1, az: 35, el: 22, d: 9, focal: 450, apert: 0 },
+      world: { sunaz: 120, sunel: 45, sunstr: 3.2, sunr: 2.5, skystr: 0.7, expo: 1, fogd: 0, sc: [1, 0.95, 0.85], sh: [0.75, 0.82, 0.95], sz: [0.25, 0.45, 0.85] },
+      floor: { color: [0.7, 0.7, 0.7], rough: 0.5, tex: 1 }, rspp: 4, rmaxd: 4, textures: [],
+      objs: [ob([0, 0, 1], [1, 1, 1], 20, [0.8, 0.2, 0.2], 0.4, 0, 0), ob([2.8, 0.5, 1], [1, 1, 1], 0, [0.9, 0.9, 0.95], 0.05, 1, 0, sphere(24)), ob([-2.5, 1.5, 0.5], [0.5, 0.5, 0.5], 0, [1, 0.8, 0.4], 0.5, 0, 12)]
+    };
+  }
+
+  // ------------------------------------------------------------------ backends (worker pool, or main thread as a fallback)
+  function coreSource() { return $('rcore-src').textContent; }
+  function mainBackend() {
+    const src = coreSource(), RC = new Function(src.slice(0, src.indexOf('if (typeof self')) + ';return RCORE;')();
+    return {
+      n: 1, kind: 'main thread',
+      init: async (job, opts) => { RC.prepare(job, opts); },
+      run: async (w, m) => { await tick(); return RC.renderRows(m.y0, m.y1, m.seed, m.spp); },
+      close() { }
+    };
+  }
+  function workerBackend(n) {
+    const url = URL.createObjectURL(new Blob([coreSource()], { type: 'text/javascript' }));
+    const ws = [];
+    for (let i = 0; i < n; i++) {
+      const w = new Worker(url); w.pending = null; w.ready = null;
+      w.onmessage = e => { const m = e.data; if (m.t === 'ready') w.ready && w.ready(); else if (m.t === 'rows') { const p = w.pending; w.pending = null; p && p.res(m.buf); } };
+      w.onerror = e => { const p = w.pending; w.pending = null; if (p) p.rej(new Error(e.message || 'Render worker crashed.')); };
+      ws.push(w);
+    }
+    return {
+      n, kind: n + ' thread' + (n > 1 ? 's' : ''),
+      init: (job, opts) => Promise.all(ws.map(w => new Promise((res, rej) => { w.ready = res; w.onerror = e => rej(new Error(e.message || 'Render worker failed to start.')); w.postMessage({ t: 'init', job, opts }); }))),
+      run: (i, m) => new Promise((res, rej) => { const w = ws[i]; w.pending = { res, rej }; w.postMessage({ t: 'rows', id: 0, y0: m.y0, y1: m.y1, seed: m.seed, spp: m.spp }); }),
+      close() { ws.forEach(w => w.terminate()); URL.revokeObjectURL(url); }
+    };
+  }
+  function makeBackend(n) {
+    if (typeof Worker === 'undefined') return mainBackend();
+    try { return workerBackend(n); } catch (e) { return mainBackend(); }
+  }
+
+  // ------------------------------------------------------------------ drawing
+  function paint(ldr, W, H) {
+    const cv = $('rout'); if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    const ctx = cv.getContext('2d'), id = ctx.createImageData(W, H); RPOST.toRGBA(ldr, W * H, id.data); ctx.putImageData(id, 0, 0);
+    cv.style.display = 'block'; $('rph').style.display = 'none';
+  }
+  function showCurrent() {
+    if (!shot) return;
+    const useDn = $('rdn').checked && shot.dn;
+    paint(useDn ? shot.dn : shot.ldr, shot.W, shot.H);
+  }
+  async function makeDenoised() {
+    if (!shot || shot.dn) return;
+    const F = RPOST.features(shot.acc, shot.rowN, shot.W, shot.H);
+    $('rstat').textContent = 'Denoising...';
+    shot.dn = await RPOST.denoise(shot.ldr, F, shot.W, shot.H, +$('rdns').value, tick, p => { $('rprog').value = Math.round(p * 1000); });
+  }
+
+  // ------------------------------------------------------------------ the render
+  async function start() {
+    if (run) return;
+    clr(); let job;
+    try { job = SBL.decodeRender($('rin').value); } catch (e) { msg('err', e.message || String(e)); return; }
+    const [W, H] = RES[$('rres').value], Q = QUAL[$('rq').value];
+    if (W * H > MAXPIX) { msg('err', 'Full HD (1920\u00d71080) is the largest size.'); return; }
+    const auto = Math.max(2, Math.min(12, (navigator.hardwareConcurrency || 4) - 1)), nth = $('rth').value === 'auto' ? auto : +$('rth').value;
+    const opts = { W, H, maxDepth: Q.depth, fit: $('rfit').value };
+    const backend = makeBackend(nth);
+    run = { cancel: false, backend };
+    $('rgo').disabled = true; $('rstop').disabled = false; $('rpng').disabled = true; shot = null;
+    const acc = new Float32Array(W * H * 10), rowN = new Float32Array(H);
+    const t0 = performance.now();
+    try {
+      $('rstat').textContent = 'Preparing scene...'; $('rprog').value = 0;
+      await backend.init(job, opts);
+      const sr = Math.max(2, Math.min(16, Math.ceil(H / (backend.n * 12)))), strips = [];
+      for (let y = 0; y < H; y += sr) strips.push([y, Math.min(H, y + sr)]);
+      let lastShow = 0, done = 0;
+      for (let pass = 0; pass < Q.spp && !run.cancel; pass++) {
+        await new Promise((resolve, reject) => {
+          let next = 0, pending = 0, failed = false;
+          const feed = wi => {
+            if (failed) return;
+            if (next >= strips.length || run.cancel) { if (pending === 0) resolve(); return; }
+            const si = next++, y0 = strips[si][0], y1 = strips[si][1]; pending++;
+            backend.run(wi, { y0, y1, seed: (pass * 1000003 + si * 7919 + 12345) | 0, spp: 1 }).then(buf => {
+              const base = y0 * W * 10; for (let i = 0; i < buf.length; i++) acc[base + i] += buf[i];
+              for (let y = y0; y < y1; y++) rowN[y] += 1;
+              pending--; feed(wi);
+            }, err => { failed = true; reject(err); });
+          };
+          for (let wi = 0; wi < backend.n; wi++) feed(wi);
+        });
+        done = pass + 1;
+        const el = (performance.now() - t0) / 1000, eta = el / done * (Q.spp - done);
+        $('rprog').value = Math.round(done / Q.spp * 1000);
+        $('rstat').innerHTML = 'Sample <b>' + done + '</b> / ' + Q.spp + ' &middot; ' + W + '\u00d7' + H + ' &middot; ' + backend.kind + ' &middot; elapsed ' + fmt(el) + ' &middot; ETA ' + fmt(eta);
+        if (performance.now() - lastShow > 400 || done === Q.spp) { lastShow = performance.now(); paint(RPOST.buildLDR(acc, rowN, job.world.expo, W, H), W, H); }
+        await tick();
+      }
+      shot = { W, H, acc, rowN, ldr: RPOST.buildLDR(acc, rowN, job.world.expo, W, H), dn: null, expo: job.world.expo };
+      if ($('rdn').checked && done > 0) await makeDenoised();
+      showCurrent();
+      const el = (performance.now() - t0) / 1000;
+      $('rprog').value = 1000;
+      $('rstat').innerHTML = (run.cancel ? 'Stopped' : 'Done') + ' &middot; ' + W + '\u00d7' + H + ' &middot; ' + done + ' samples &middot; ' + fmt(el);
+      $('rpng').disabled = done === 0; msg('ok', (run.cancel ? 'Stopped early. ' : 'Finished. ') + 'Use \u201cDownload PNG\u201d to save the image.');
+    } catch (e) { msg('err', e.message || String(e)); $('rstat').textContent = ''; }
+    backend.close(); run = null; $('rgo').disabled = false; $('rstop').disabled = true;
+  }
+
+  $('rgo').addEventListener('click', start);
+  $('rstop').addEventListener('click', () => { if (run) run.cancel = true; });
+  $('rdn').addEventListener('change', async () => { if (!shot || run) return; if ($('rdn').checked) await makeDenoised(); showCurrent(); $('rstat').textContent = shot.W + '\u00d7' + shot.H + (shot.dn && $('rdn').checked ? ' \u00b7 denoised' : ''); $('rprog').value = 1000; });
+  $('rdns').addEventListener('change', async () => { if (!shot || run) return; shot.dn = null; if ($('rdn').checked) { await makeDenoised(); showCurrent(); $('rprog').value = 1000; $('rstat').textContent = shot.W + '\u00d7' + shot.H + ' \u00b7 denoised'; } });
+  $('rpng').addEventListener('click', () => {
+    if (!shot) return; showCurrent();
+    $('rout').toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'scratch-blender-render-' + shot.W + 'x' + shot.H + '.png'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 800); }, 'image/png');
+  });
+  $('rdemo').addEventListener('click', () => { $('rin').value = SBL.encodeRender(demoJob()); describe(); });
+  function describe() {
+    const v = $('rin').value.trim(); if (!v) { $('rinfo').textContent = ''; return; }
+    try {
+      const j = SBL.decodeRender(v), nm = j.objs.filter(o => o.mesh).length, ne = j.objs.filter(o => o.emit > 0).length;
+      $('rinfo').innerHTML = '<b>' + j.objs.length + '</b> objects (' + nm + ' mesh, ' + ne + ' emissive) &middot; camera ' + j.cam.az.toFixed(0) + '\u00b0/' + j.cam.el.toFixed(0) + '\u00b0, distance ' + j.cam.d.toFixed(1) + (j.cam.apert > 0 ? ' &middot; depth of field' : '') + ' &middot; textures ' + j.textures.filter(t => t.w > 0).length;
+      clr();
+    } catch (e) { $('rinfo').textContent = ''; msg('err', e.message || String(e)); }
+  }
+  $('rin').addEventListener('input', describe);
+})();
+
+</script>
+</body>
+</html>
